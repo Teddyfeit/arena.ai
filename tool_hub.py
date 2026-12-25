@@ -1989,12 +1989,13 @@ def run_desktop_app(server, url):
             height=900,
             min_size=(900, 640),
             background_color="#191a2b",
-            private_mode=False,
         )
-        if sys.platform == "win32":
-            webview.start(gui="edgechromium", debug=False)
-        else:
-            webview.start(debug=False)
+        webview.start(
+            gui="edgechromium" if sys.platform == "win32" else None,
+            debug=False,
+            private_mode=False,
+            storage_path=os.path.join(APP_DATA_DIR, "webview"),
+        )
         return 0
     except Exception as exc:
         _native_error(

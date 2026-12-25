@@ -4,9 +4,9 @@ FIELDKIT is a standalone desktop application for exploring public Roblox profile
 
 ## Build the Windows app
 
-Requirements: Windows 10/11, Python 3.10+, and the Microsoft Edge WebView2 Runtime (usually already installed with Windows/Edge).
+Requirements: Windows 10/11, Python 3.10+, and an internet connection. The single-file BAT installs the Microsoft Edge WebView2 Runtime automatically if it is missing.
 
-**Single-file option:** download `FIELDKIT-Alles-in-einer-Datei.bat` and double-click it. That BAT contains the project sources and build steps, installs the required Python packages, builds the desktop executable, and copies `FIELDKIT.exe` to your Desktop.
+**Single-file option:** download `FIELDKIT-Alles-in-einer-Datei.bat` and double-click it. That BAT contains the project sources and build steps, silently installs the Microsoft WebView2 Runtime if needed, installs the required Python packages, builds the desktop executable, and copies `FIELDKIT.exe` to your Desktop.
 
 Alternatively, download the complete project folder (not only the raw `tool_hub.py` file), then double-click `build_windows.bat` and launch `dist/FIELDKIT.exe`.
 

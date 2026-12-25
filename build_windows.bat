@@ -2,6 +2,20 @@
 setlocal
 cd /d "%~dp0"
 
+echo Checking for Microsoft Edge WebView2 Runtime...
+set "WEBVIEW2_INSTALLED="
+for /d %%D in ("%ProgramFiles(x86)%\Microsoft\EdgeWebView\Application\*") do if exist "%%~fD\msedgewebview2.exe" set "WEBVIEW2_INSTALLED=1"
+for /d %%D in ("%ProgramFiles%\Microsoft\EdgeWebView\Application\*") do if exist "%%~fD\msedgewebview2.exe" set "WEBVIEW2_INSTALLED=1"
+for /d %%D in ("%LOCALAPPDATA%\Microsoft\EdgeWebView\Application\*") do if exist "%%~fD\msedgewebview2.exe" set "WEBVIEW2_INSTALLED=1"
+if defined WEBVIEW2_INSTALLED goto :webview_ready
+set "WEBVIEW2_SETUP=%TEMP%\MicrosoftEdgeWebview2Setup.exe"
+echo Downloading and silently installing WebView2 Runtime...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $env:WEBVIEW2_SETUP"
+if errorlevel 1 goto :failed
+"%WEBVIEW2_SETUP%" /silent /install
+if errorlevel 1 goto :failed
+
+:webview_ready
 echo Installing FIELDKIT build dependencies...
 py -3 -m pip install --upgrade pip
 if errorlevel 1 goto :failed

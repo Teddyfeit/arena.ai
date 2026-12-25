@@ -89,7 +89,9 @@ class AvatarFinderTests(unittest.TestCase):
             result = tool_hub.run_desktop_app(server, "http://127.0.0.1:8765/")
         self.assertEqual(result, 0)
         native_webview.create_window.assert_called_once()
-        native_webview.start.assert_called_once_with(gui="edgechromium", debug=False)
+        native_webview.start.assert_called_once_with(
+            gui="edgechromium", debug=False, private_mode=False,
+            storage_path=str(Path(tool_hub.APP_DATA_DIR) / "webview"))
         server.serve_forever.assert_called_once()
         server.server_close.assert_called_once()
         self.assertIn("webview.create_window", Path(__file__).with_name("tool_hub.py").read_text())
@@ -100,6 +102,20 @@ class AvatarFinderTests(unittest.TestCase):
         self.assertNotIn("manifest.webmanifest", tool_hub.PAGE)
         source = Path(__file__).with_name("tool_hub.py").read_text()
         self.assertNotIn('"/sw.js"', source)
+
+    def test_single_bat_embeds_app_and_auto_installs_webview2(self):
+        import base64
+        from io import BytesIO
+        from zipfile import ZipFile
+        bat = Path(__file__).with_name("FIELDKIT-Alles-in-einer-Datei.bat").read_text()
+        self.assertIn("https://go.microsoft.com/fwlink/p/?LinkId=2124703", bat)
+        self.assertIn("/silent /install", bat)
+        payload = base64.b64decode("".join(bat.rsplit("::FIELDKIT_PAYLOAD::", 1)[1].split()))
+        with ZipFile(BytesIO(payload)) as archive:
+            source = archive.read("FIELDKIT/tool_hub.py").decode()
+            self.assertIn("webview.create_window", source)
+            self.assertIn("private_mode=False", source)
+            self.assertIn("FIELDKIT/icons/fieldkit.ico", archive.namelist())
 
     def test_avatar_design_and_preferences_remain_in_page(self):
         page = tool_hub.PAGE
