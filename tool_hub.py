@@ -1111,7 +1111,7 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 .sheet.studio-sheet{width:min(1080px,calc(100vw - 24px));max-height:min(92dvh,940px)}
 .card-studio-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(285px,.85fr);gap:16px;align-items:start}
 .card-studio-preview{min-width:0;padding:10px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(145deg,rgba(255,255,255,.08),rgba(255,255,255,.025));box-shadow:inset 0 1px 0 var(--rim)}
-#profileCardCanvas{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:14px;background:#131425;box-shadow:0 16px 40px rgba(0,0,0,.24)}
+#profileCardCanvas{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:14px;background:#131425;box-shadow:0 16px 40px rgba(0,0,0,.24);touch-action:none;cursor:move}
 .card-studio-preview small{display:block;margin:9px 2px 1px;color:var(--sub);font-size:11px}
 .card-studio-controls{display:grid;gap:10px;max-height:68vh;overflow:auto;padding:2px 3px 4px}
 .card-studio-controls>label,.card-studio-stat-edit label{display:grid;gap:5px;color:var(--sub);font-size:11px;font-weight:650}
@@ -1129,6 +1129,12 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 .card-studio-files label{display:flex;justify-content:center;align-items:center;gap:7px;min-height:36px;padding:7px;border:1px dashed var(--line);border-radius:11px;color:var(--sub);font-size:10px;font-weight:700;cursor:pointer;text-align:center}
 .card-studio-files label:hover{border-color:var(--acc);color:var(--txt)}
 .card-studio-files input{display:none}
+.card-studio-toolbar{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);gap:5px;align-items:end}.card-studio-toolbar .tool-btn{width:auto;min-width:32px;padding:0 7px}
+.card-studio-toolbar label,.card-studio-props label{display:grid;gap:5px;color:var(--sub);font-size:10px;font-weight:700}
+.card-studio-props{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.035)}
+.card-studio-props .wide{grid-column:1/-1}
+.card-studio-props input[type=range]{width:100%;accent-color:var(--acc);padding:0;border:0;background:transparent;box-shadow:none}
+.card-studio-props input[type=number]{font-variant-numeric:tabular-nums}
 .card-studio-footer{display:flex;gap:8px;justify-content:flex-end;padding-top:4px}
 .card-studio-footer .btn{height:38px}
 @media(max-width:760px){.card-studio-layout{grid-template-columns:1fr}.card-studio-controls{max-height:none;overflow:visible}.sheet.studio-sheet{width:calc(100vw - 12px);max-height:94dvh;border-radius:20px}.card-studio-stat-edit{grid-template-columns:1fr 1fr}}
@@ -1293,7 +1299,7 @@ let searchToken=0;
 function newExtra(){return{friends:undefined,followers:undefined,following:undefined,history:undefined,presence:undefined,groups:undefined,games:undefined}}
 function newData(){return{userId:null,user:null,avatar:undefined,outfits:undefined,outfitsErr:null,retryOutfits:null,outfitThumbs:{},assetThumbs:{},gameThumbs:{},groupThumbs:{},assetMeta:{},extra:newExtra(),currentThumb:null,raw:{}}}
 let data=newData();
-let profileCardState=null,profileCardAvatarImage=null,profileCardBackgroundImage=null,profileCardRobloxAvatar=null;
+let profileCardState=null,profileCardAvatarImage=null,profileCardBackgroundImage=null,profileCardRobloxAvatar=null,profileCardDrag=null;
 function readFavorites(){try{const x=JSON.parse(localStorage.getItem('af-favorites')||'[]');return Array.isArray(x)?x:[]}catch(e){return[]}}
 let favorites=readFavorites();
 function saveFavorites(){try{localStorage.setItem('af-favorites',JSON.stringify(favorites))}catch(e){}renderFavorites();updateFavoriteButton();updBadges()}
@@ -1603,41 +1609,118 @@ function cardStatText(value){
 }
 function profileCardDefaults(){
  const u=data.user,E=data.extra||{},joined=u.created?new Date(u.created).getFullYear():'Roblox';
- const outfits=Array.isArray(data.outfits)?data.outfits.length:null;
- const items=data.avatar&&Array.isArray(data.avatar.assets)?data.avatar.assets.length:null;
- return {userId:String(data.userId),brand:'FIELDKIT',category:'PLAYER CARD  /  ROBLOX',accountLabel:'ROBLOX ACCOUNT',accountId:'ID  '+String(data.userId),
-  name:u.displayName||u.name,handle:'@'+u.name,headline:'A Roblox story, one avatar at a time.',bio:String(u.description||'A snapshot of this Roblox profile.').slice(0,220),
-  footer:'ROBLOX PLAYER  ·  JOINED '+joined,theme:'aurora',accent:'#b99cff',showAvatar:true,showStats:true,
-  stats:[{label:'FOLLOWERS',value:cardStatText(E.followers)},{label:'FRIENDS',value:cardStatText(E.friends)},
-   {label:'OUTFITS',value:cardStatText(outfits)},{label:'AVATAR ITEMS',value:cardStatText(items)}]};
+ const statValues=[cardStatText(E.followers),cardStatText(E.friends),cardStatText(Array.isArray(data.outfits)?data.outfits.length:null),cardStatText(data.avatar&&Array.isArray(data.avatar.assets)?data.avatar.assets.length:null)];
+ const elements=[];
+ const text=(id,label,value,x,y,w,h,size,color,bold=true)=>elements.push({id,label,type:'text',text:String(value||''),x,y,w,h,size,color,bold,align:'left'});
+ const rect=(id,label,x,y,w,h,fill,r=16,stroke='')=>elements.push({id,label,type:'rect',x,y,w,h,fill,r,stroke});
+ text('brand','Marke','FIELDKIT',94,70,280,28,17,'#ffffff',true);
+ text('category','Kopfzeile','PLAYER CARD  /  ROBLOX',218,70,440,24,12,'rgba(255,255,255,.52)',true);
+ rect('divider','Trennlinie',72,93,1056,1,'rgba(255,255,255,.18)',1);
+ text('headline','Überschrift','A ROBLOX STORY, ONE AVATAR AT A TIME.',74,145,690,28,15,'#b99cff',true);
+ text('name','Anzeigename',u.displayName||u.name,72,218,690,72,58,'#ffffff',true);
+ text('handle','Benutzername','@'+u.name,76,258,690,32,22,'rgba(255,255,255,.72)',true);
+ rect('accent-line','Akzentlinie',76,282,48,4,'#b99cff',2);
+ text('bio','Beschreibung',u.description||'A snapshot of this Roblox profile.',76,323,690,132,18,'rgba(255,255,255,.88)',false);
+ const statLabels=['FOLLOWERS','FRIENDS','OUTFITS','AVATAR ITEMS'];
+ statLabels.forEach((label,i)=>{
+  const x=72+i*155;
+  rect('stat-bg-'+i,'Statistik '+(i+1)+' Hintergrund',x,493,143,94,'rgba(255,255,255,.09)',17,'rgba(255,255,255,.14)');
+  text('stat-label-'+i,'Statistik '+(i+1)+' Titel',label,x+13,521,118,20,11,'rgba(255,255,255,.66)',true);
+  text('stat-value-'+i,'Statistik '+(i+1)+' Wert',statValues[i],x+13,560,118,36,26,'#ffffff',true);
+ });
+ rect('avatar-panel','Avatar-Karte',835,122,292,435,'rgba(9,12,29,.48)',31,'rgba(255,255,255,.22)');
+ elements.push({id:'avatar',label:'Roblox-Avatar',type:'avatar',x:855,y:142,w:252,h:292,border:'#b99cff',r:25});
+ text('avatar-label','Avatarfeld – Titel','ROBLOX ACCOUNT',857,467,245,25,16,'#ffffff',true);
+ text('avatar-id','Avatarfeld – Text','ID  '+String(data.userId),857,497,245,22,13,'rgba(255,255,255,.62)',false);
+ rect('avatar-dot','Avatarfeld – Akzentpunkt',1089,527,10,10,'#b99cff',5);
+ text('footer','Fußzeile','ROBLOX PLAYER  ·  JOINED '+joined,74,637,700,24,12,'rgba(255,255,255,.58)',true);
+ return {userId:String(data.userId),theme:'aurora',accent:'#b99cff',elements,selected:'name'};
 }
 function openProfileCardEditor(){
  if(!data.user)return;
  closeSheet();profileCardState=profileCardDefaults();
  $('#sheet').classList.add('studio-sheet');
- const s=profileCardState;
- $('#sheet').innerHTML=`<div class="sh-head"><div class="sh-img" style="display:grid;place-items:center;color:#b99cff">${ic('image',27)}</div><div class="sh-t"><h3>Profilbild-Studio</h3><div class="sub">Karte live anpassen und als PNG speichern</div></div><button class="iconbtn" data-close="1" title="Schließen">${ic('x',18)}</button></div>
+ $('#sheet').innerHTML=`<div class="sh-head"><div class="sh-img" style="display:grid;place-items:center;color:#b99cff">${ic('image',27)}</div><div class="sh-t"><h3>Profilbild-Studio</h3><div class="sub">Elemente frei verschieben, bearbeiten und als PNG speichern</div></div><button class="iconbtn" data-close="1" title="Schließen">${ic('x',18)}</button></div>
  <div class="sh-body"><div class="card-studio-layout">
-  <div class="card-studio-preview"><canvas id="profileCardCanvas" width="1200" height="675" aria-label="Live-Vorschau der Profilkarte"></canvas><small>Vorschau · 1200 × 675 · Bilder bleiben lokal auf deinem Gerät</small></div>
+  <div class="card-studio-preview"><canvas id="profileCardCanvas" width="1200" height="675" aria-label="Live-Vorschau der Profilkarte"></canvas><small>Ziehe Elemente direkt auf der Karte. Alles bleibt lokal auf deinem Gerät.</small></div>
   <div class="card-studio-controls">
-   <label>Marke / Logozeile<input maxlength="24" data-card-field="brand" value="${esc(s.brand)}"></label>
-   <label>Kleine Kopfzeile<input maxlength="40" data-card-field="category" value="${esc(s.category)}"></label>
-   <label>Anzeigename<input maxlength="48" data-card-field="name" value="${esc(s.name)}"></label>
-   <label>Benutzername / Zeile<input maxlength="64" data-card-field="handle" value="${esc(s.handle)}"></label>
-   <label>Überschrift<input maxlength="72" data-card-field="headline" value="${esc(s.headline)}"></label>
-   <label>Beschreibung<textarea maxlength="220" data-card-field="bio">${esc(s.bio)}</textarea></label>
-   <label>Fußzeile<input maxlength="72" data-card-field="footer" value="${esc(s.footer)}"></label>
-   <div class="card-studio-inline"><label>Avatar-Feldtitel<input maxlength="32" data-card-field="accountLabel" value="${esc(s.accountLabel)}"></label><label>Avatar-Text<input maxlength="28" data-card-field="accountId" value="${esc(s.accountId)}"></label></div>
-   <fieldset class="card-studio-stat-edit"><legend>Statistiken – Text und Werte anpassen</legend>${s.stats.map((stat,i)=>`<label>Label ${i+1}<input maxlength="18" data-card-stat-label="${i}" value="${esc(stat.label)}"></label><label>Wert ${i+1}<input maxlength="14" data-card-stat-value="${i}" value="${esc(stat.value)}"></label>`).join('')}</fieldset>
-   <div class="card-studio-inline"><label>Design<select data-card-field="theme"><option value="aurora">Aurora</option><option value="ocean">Ocean</option><option value="ember">Ember</option><option value="forest">Forest</option><option value="mono">Midnight</option></select></label><label>Akzent<input class="color-input" type="color" data-card-field="accent" value="${esc(s.accent)}"></label></div>
-   <div class="card-studio-toggles"><label><input type="checkbox" data-card-field="showAvatar" checked> Avatar zeigen</label><label><input type="checkbox" data-card-field="showStats" checked> Statistiken zeigen</label></div>
-   <div class="card-studio-files"><label>${ic('image',13)} Avatarbild wählen<input type="file" accept="image/*" data-card-file="avatar"></label><label>${ic('image',13)} Hintergrund wählen<input type="file" accept="image/*" data-card-file="background"></label><button class="tool-btn" style="grid-column:1/-1;width:100%;font-size:10px" data-action="reset-card-images">Roblox-Avatar / Hintergrund zurücksetzen</button></div>
-   <div class="card-studio-footer"><button class="btn" data-action="reset-profile-card">Zurücksetzen</button><button class="btn pri" data-action="download-profile-card">${ic('download',14)} PNG speichern</button></div>
+   <div class="card-studio-toolbar"><label>Ebene auswählen<select id="profileCardLayerSelect" aria-label="Profilkarten-Element"></select></label><button class="tool-btn" data-action="add-card-text" title="Textfeld hinzufügen">+ Text</button><button class="tool-btn" data-action="card-layer-up" title="Ebene nach vorn">↑</button><button class="tool-btn" data-action="card-layer-down" title="Ebene nach hinten">↓</button><button class="tool-btn" data-action="delete-card-element" title="Ausgewählte Ebene löschen">${ic('trash',14)}</button></div>
+   <div id="profileCardElementControls"></div>
+   <div class="card-studio-inline"><label>Hintergrunddesign<select data-card-field="theme"><option value="aurora">Aurora</option><option value="ocean">Ocean</option><option value="ember">Ember</option><option value="forest">Forest</option><option value="mono">Midnight</option></select></label><label>Akzent<input class="color-input" type="color" data-card-field="accent" value="${esc(profileCardState.accent)}"></label></div>
+   <div class="card-studio-files"><label>${ic('image',13)} Avatarbild wählen<input type="file" accept="image/*" data-card-file="avatar"></label><label>${ic('image',13)} Hintergrundbild wählen<input type="file" accept="image/*" data-card-file="background"></label><button class="tool-btn" style="grid-column:1/-1;width:100%;font-size:10px" data-action="reset-card-images">Avatar / Hintergrund zurücksetzen</button></div>
+   <div class="card-studio-footer"><button class="btn" data-action="reset-profile-card">Alles zurücksetzen</button><button class="btn pri" data-action="download-profile-card">${ic('download',14)} PNG speichern</button></div>
   </div>
  </div></div>`;
- $('[data-card-field="theme"]').value=s.theme;
+ $('[data-card-field="theme"]').value=profileCardState.theme;
  profileCardAvatarImage=null;profileCardBackgroundImage=null;profileCardRobloxAvatar=null;
+ const canvas=$('#profileCardCanvas');
+ canvas.addEventListener('pointerdown',startProfileCardDrag);
+ canvas.addEventListener('pointermove',moveProfileCardDrag);
+ canvas.addEventListener('pointerup',endProfileCardDrag);
+ canvas.addEventListener('pointercancel',endProfileCardDrag);
+ $('#profileCardLayerSelect').addEventListener('change',e=>{profileCardState.selected=e.target.value;renderProfileCardEditorControls();drawProfileCard()});
+ renderProfileCardEditorControls();
  if(data.currentThumb)loadCardRobloxAvatar(data.currentThumb);
+ drawProfileCard();
+}
+function selectedProfileCardElement(){return profileCardState&&(profileCardState.elements||[]).find(e=>e.id===profileCardState.selected)||null}
+function renderProfileCardEditorControls(){
+ const s=profileCardState;if(!s)return;
+ const select=$('#profileCardLayerSelect'),box=$('#profileCardElementControls');if(!select||!box)return;
+ select.innerHTML=s.elements.map(e=>`<option value="${esc(e.id)}"${e.id===s.selected?' selected':''}>${esc(e.label)}</option>`).join('');
+ const e=selectedProfileCardElement();if(!e){box.innerHTML='<p class="sub">Wähle eine Ebene oder füge ein Textfeld hinzu.</p>';return}
+ const pos=`<label>X<input type="number" min="0" max="1200" data-card-prop="x" value="${Math.round(e.x)}"></label><label>Y<input type="number" min="0" max="675" data-card-prop="y" value="${Math.round(e.y)}"></label>`;
+ if(e.type==='text'){
+  box.innerHTML=`<div class="card-studio-props"><label class="wide">Textinhalt<textarea rows="3" maxlength="300" data-card-prop="text">${esc(e.text)}</textarea></label>${pos}<label>Schriftgröße <b>${e.size}px</b><input type="range" min="10" max="100" data-card-prop="size" value="${e.size}"></label><label>Textbreite <b>${e.w}px</b><input type="range" min="60" max="1100" data-card-prop="w" value="${e.w}"></label><label>Textfarbe<input class="color-input" type="color" data-card-prop="color" value="${/^#[0-9a-f]{6}$/i.test(e.color)?e.color:'#ffffff'}"></label><label>Ausrichtung<select data-card-prop="align"><option value="left">Links</option><option value="center">Mitte</option><option value="right">Rechts</option></select></label><label class="wide"><span><input type="checkbox" data-card-prop="bold"${e.bold?' checked':''}> Fett</span></label></div>`;
+  $('[data-card-prop="align"]').value=e.align||'left';
+ }else if(e.type==='avatar'){
+  box.innerHTML=`<div class="card-studio-props">${pos}<label>Breite <b>${Math.round(e.w)}px</b><input type="range" min="60" max="700" data-card-prop="w" value="${Math.round(e.w)}"></label><label>Höhe <b>${Math.round(e.h)}px</b><input type="range" min="60" max="520" data-card-prop="h" value="${Math.round(e.h)}"></label><label class="wide">Rahmenfarbe<input class="color-input" type="color" data-card-prop="border" value="${/^#[0-9a-f]{6}$/i.test(e.border)?e.border:'#b99cff'}"></label></div>`;
+ }else{
+  box.innerHTML=`<div class="card-studio-props">${pos}<label>Breite <b>${Math.round(e.w)}px</b><input type="range" min="4" max="1100" data-card-prop="w" value="${Math.round(e.w)}"></label><label>Höhe <b>${Math.round(e.h)}px</b><input type="range" min="4" max="600" data-card-prop="h" value="${Math.round(e.h)}"></label><label class="wide">Füllfarbe<input class="color-input" type="color" data-card-prop="fill" value="${/^#[0-9a-f]{6}$/i.test(e.fill)?e.fill:'#ffffff'}"></label></div>`;
+ }
+}
+function cardCanvasPoint(event){const c=$('#profileCardCanvas'),r=c.getBoundingClientRect();return{x:(event.clientX-r.left)*c.width/r.width,y:(event.clientY-r.top)*c.height/r.height}}
+function cardElementBounds(e){return e.type==='text'?{x:e.x,y:e.y-e.size,w:e.w,h:e.h||e.size*1.5}:{x:e.x,y:e.y,w:e.w,h:e.h}}
+function startProfileCardDrag(event){
+ const s=profileCardState;if(!s)return;const p=cardCanvasPoint(event);
+ const hit=[...s.elements].reverse().find(e=>{const b=cardElementBounds(e);if(e.type==='rect'&&b.w<=16&&b.h<=16)return false;return p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h});
+ if(!hit)return;
+ s.selected=hit.id;profileCardDrag={id:hit.id,dx:p.x-hit.x,dy:p.y-hit.y};
+ event.currentTarget.setPointerCapture(event.pointerId);renderProfileCardEditorControls();drawProfileCard();
+}
+function moveProfileCardDrag(event){
+ if(!profileCardDrag||!profileCardState)return;
+ const e=profileCardState.elements.find(x=>x.id===profileCardDrag.id);if(!e)return;
+ const p=cardCanvasPoint(event),b=cardElementBounds(e);
+ e.x=Math.max(0,Math.min(1200-b.w,p.x-profileCardDrag.dx));
+ e.y=Math.max(e.type==='text'?e.size:0,Math.min(675-(e.type==='text'?0:b.h),p.y-profileCardDrag.dy));
+ const xi=$('[data-card-prop="x"]'),yi=$('[data-card-prop="y"]');if(xi)xi.value=Math.round(e.x);if(yi)yi.value=Math.round(e.y);
+ drawProfileCard();
+}
+function endProfileCardDrag(){profileCardDrag=null}
+function addProfileCardText(){
+ if(!profileCardState)return;
+ const n=profileCardState.elements.filter(e=>e.type==='text'&&e.id.startsWith('custom-')).length+1,id='custom-'+Date.now().toString(36);
+ profileCardState.elements.push({id,label:'Textfeld '+n,type:'text',text:'Dein Text',x:350,y:350,w:440,h:70,size:36,color:'#ffffff',bold:true,align:'left'});
+ profileCardState.selected=id;renderProfileCardEditorControls();drawProfileCard();
+}
+function deleteProfileCardElement(){
+ if(!profileCardState)return;
+ profileCardState.elements=profileCardState.elements.filter(e=>e.id!==profileCardState.selected);
+ profileCardState.selected=profileCardState.elements.length?profileCardState.elements[profileCardState.elements.length-1].id:'';renderProfileCardEditorControls();drawProfileCard();
+}
+function moveProfileCardLayer(direction){
+ if(!profileCardState)return;
+ const list=profileCardState.elements,index=list.findIndex(e=>e.id===profileCardState.selected),next=index+direction;
+ if(index<0||next<0||next>=list.length)return;
+ [list[index],list[next]]=[list[next],list[index]];renderProfileCardEditorControls();drawProfileCard();
+}
+function updateProfileCardProperty(input){
+ const key=input.dataset.cardProp,e=selectedProfileCardElement();if(!e)return;
+ let value=input.type==='checkbox'?input.checked:input.value;
+ if(['x','y','w','h','size'].includes(key))value=Number(value);
+ e[key]=value;
+ const label=input.closest('label'),badge=label&&label.querySelector('b');if(badge&&['size','w','h'].includes(key))badge.textContent=value+'px';
  drawProfileCard();
 }
 function loadCardRobloxAvatar(url){
@@ -1652,9 +1735,9 @@ function drawCardRoundRect(ctx,x,y,w,h,r){
 }
 function drawCardWrapped(ctx,text,x,y,maxWidth,lineHeight,maxLines){
  const words=String(text||'').split(/\s+/).filter(Boolean);let line='',lines=[];
- for(const word of words){const test=line?line+' '+word:word;if(line&&ctx.measureText(test).width>maxWidth){lines.push(line);line=word}else line=test}
- if(line)lines.push(line);lines=lines.slice(0,maxLines);
- if(lines.length===maxLines&&words.length>0){let last=lines[lines.length-1];while(last&&ctx.measureText(last+'…').width>maxWidth)last=last.slice(0,-1);lines[lines.length-1]=last+'…'}
+ for(let word of words){if(ctx.measureText(word).width>maxWidth){while(word&&ctx.measureText(word).width>maxWidth){const n=Math.max(1,Math.floor(word.length*maxWidth/ctx.measureText(word).width));if(line){lines.push(line);line=''}lines.push(word.slice(0,n));word=word.slice(n)}}const test=line?line+' '+word:word;if(line&&ctx.measureText(test).width>maxWidth){lines.push(line);line=word}else line=test}
+ if(line)lines.push(line);const truncated=lines.length>maxLines;lines=lines.slice(0,maxLines);
+ if(truncated&&lines.length){let last=lines[lines.length-1];while(last&&ctx.measureText(last+'…').width>maxWidth)last=last.slice(0,-1);lines[lines.length-1]=last+'…'}
  lines.forEach((ln,i)=>ctx.fillText(ln,x,y+i*lineHeight));return lines.length;
 }
 function drawProfileCard(){
@@ -1666,34 +1749,27 @@ function drawProfileCard(){
  if(profileCardBackgroundImage){try{const im=profileCardBackgroundImage,scale=Math.max(W/im.width,H/im.height),iw=im.width*scale,ih=im.height*scale;ctx.globalAlpha=.36;ctx.drawImage(im,(W-iw)/2,(H-ih)/2,iw,ih);ctx.globalAlpha=1}catch(e){ctx.globalAlpha=1}}
  const glow=ctx.createRadialGradient(970,90,10,970,90,520);glow.addColorStop(0,accent+'88');glow.addColorStop(1,'transparent');ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
  ctx.fillStyle='rgba(7,9,22,.42)';ctx.fillRect(0,0,W,H);
- ctx.strokeStyle='rgba(255,255,255,.055)';ctx.lineWidth=1;for(let x=0;x<W;x+=34){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=34){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
- ctx.fillStyle=accent;ctx.globalAlpha=.9;ctx.beginPath();ctx.arc(75,64,5,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
- ctx.fillStyle='rgba(255,255,255,.76)';ctx.font='800 17px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.brand||''),94,70);
- ctx.fillStyle='rgba(255,255,255,.38)';ctx.font='700 12px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.category||''),218,70);
- ctx.strokeStyle='rgba(255,255,255,.16)';ctx.beginPath();ctx.moveTo(72,94);ctx.lineTo(W-72,94);ctx.stroke();
- const leftW=s.showAvatar?690:W-145;
- ctx.fillStyle=accent;ctx.font='800 15px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.headline||'').toUpperCase(),74,145);
- let titleSize=58;ctx.font=`800 ${titleSize}px "Segoe UI",Arial,sans-serif`;const title=String(s.name||'Roblox Player');while(titleSize>34&&ctx.measureText(title).width>leftW) {titleSize-=2;ctx.font=`800 ${titleSize}px "Segoe UI",Arial,sans-serif`}
- ctx.fillStyle='#fff';ctx.fillText(title,72,218, leftW);
- ctx.fillStyle='rgba(255,255,255,.68)';ctx.font='600 22px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.handle||''),76,258,leftW);
- ctx.fillStyle=accent;ctx.fillRect(76,282,48,4);
- ctx.fillStyle='rgba(255,255,255,.82)';ctx.font='400 18px "Segoe UI",Arial,sans-serif';drawCardWrapped(ctx,s.bio,76,323,leftW-22,26,4);
- if(s.showStats){
-  const stats=s.stats||[],x0=72,y=493,gap=12,w=143,h=94;
-  stats.slice(0,4).forEach((st,i)=>{const x=x0+i*(w+gap);drawCardRoundRect(ctx,x,y,w,h,17);ctx.fillStyle='rgba(255,255,255,.09)';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.13)';ctx.stroke();ctx.fillStyle='rgba(255,255,255,.62)';ctx.font='700 11px "Segoe UI",Arial,sans-serif';ctx.fillText(String(st.label||'STAT').toUpperCase().slice(0,17),x+13,y+28,w-24);ctx.fillStyle='#fff';ctx.font='800 26px "Segoe UI",Arial,sans-serif';let val=String(st.value||'—');while(ctx.measureText(val).width>w-24&&ctx.font.includes('26px'))ctx.font='800 21px "Segoe UI",Arial,sans-serif';ctx.fillText(val,x+13,y+67,w-24)});
+ ctx.strokeStyle='rgba(255,255,255,.045)';ctx.lineWidth=1;for(let x=0;x<W;x+=36){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=36){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ for(const e of s.elements){
+  if(e.type==='rect'){
+   drawCardRoundRect(ctx,e.x,e.y,e.w,e.h,e.r||10);ctx.fillStyle=e.fill||'rgba(255,255,255,.1)';ctx.fill();
+   if(e.stroke){ctx.strokeStyle=e.stroke;ctx.lineWidth=2;ctx.stroke()}continue;
+  }
+  if(e.type==='avatar'){
+   drawCardRoundRect(ctx,e.x,e.y,e.w,e.h,e.r||18);ctx.save();ctx.clip();
+   const avatar=profileCardAvatarImage||profileCardRobloxAvatar;
+   if(avatar){try{const scale=Math.max(e.w/avatar.width,e.h/avatar.height),aw=avatar.width*scale,ah=avatar.height*scale;ctx.drawImage(avatar,e.x+(e.w-aw)/2,e.y+(e.h-ah)/2,aw,ah)}catch(err){ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(e.x,e.y,e.w,e.h)}}
+   else{const av=ctx.createLinearGradient(e.x,e.y,e.x+e.w,e.y+e.h);av.addColorStop(0,accent);av.addColorStop(1,theme.c);ctx.fillStyle=av;ctx.fillRect(e.x,e.y,e.w,e.h);ctx.fillStyle='#fff';ctx.font=`800 ${Math.min(100,e.h*.34)}px "Segoe UI",Arial,sans-serif`;ctx.textAlign='center';ctx.fillText((String(data.user&&data.user.displayName||'R').trim()[0]||'R').toUpperCase(),e.x+e.w/2,e.y+e.h/2+e.h*.1);ctx.textAlign='left'}
+   ctx.restore();drawCardRoundRect(ctx,e.x,e.y,e.w,e.h,e.r||18);ctx.strokeStyle=e.border||accent;ctx.lineWidth=3;ctx.stroke();continue;
+  }
+  if(e.type==='text'){
+   ctx.fillStyle=e.color||'#fff';ctx.font=`${e.bold?'800':'500'} ${e.size||20}px "Segoe UI",Arial,sans-serif`;
+   ctx.textAlign=e.align||'left';const drawX=e.align==='center'?e.x+e.w/2:e.align==='right'?e.x+e.w:e.x;
+   drawCardWrapped(ctx,e.text,drawX,e.y,e.w,Math.ceil((e.size||20)*1.28),Math.max(1,Math.floor((e.h||60)/((e.size||20)*1.28))));ctx.textAlign='left';
+  }
  }
- if(s.showAvatar){
-  const x=835,y=122,w=292,h=435;drawCardRoundRect(ctx,x,y,w,h,31);ctx.fillStyle='rgba(9,12,29,.44)';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.22)';ctx.lineWidth=2;ctx.stroke();
-  const ix=x+20,iy=y+20,iw=w-40,ih=292;drawCardRoundRect(ctx,ix,iy,iw,ih,25);ctx.save();ctx.clip();
-  const avatar=profileCardAvatarImage||profileCardRobloxAvatar;
-  if(avatar){try{const scale=Math.max(iw/avatar.width,ih/avatar.height),aw=avatar.width*scale,ah=avatar.height*scale;ctx.drawImage(avatar,ix+(iw-aw)/2,iy+(ih-ah)/2,aw,ah)}catch(e){ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(ix,iy,iw,ih)}}
-  else{const av=ctx.createLinearGradient(ix,iy,ix+iw,iy+ih);av.addColorStop(0,accent);av.addColorStop(1,theme.c);ctx.fillStyle=av;ctx.fillRect(ix,iy,iw,ih);ctx.fillStyle='#fff';ctx.font='800 100px "Segoe UI",Arial,sans-serif';ctx.textAlign='center';ctx.fillText((String(s.name||'R').trim()[0]||'R').toUpperCase(),ix+iw/2,iy+ih/2+34);ctx.textAlign='left'}
-  ctx.restore();ctx.strokeStyle=accent;ctx.lineWidth=3;drawCardRoundRect(ctx,ix,iy,iw,ih,25);ctx.stroke();
-  ctx.fillStyle='#fff';ctx.font='800 16px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.accountLabel||''),x+22,y+345);
-  ctx.fillStyle='rgba(255,255,255,.58)';ctx.font='500 13px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.accountId||''),x+22,y+375);
-  ctx.fillStyle=accent;ctx.beginPath();ctx.arc(x+w-28,y+h-30,5,0,Math.PI*2);ctx.fill();
- }
- ctx.fillStyle='rgba(255,255,255,.56)';ctx.font='700 12px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.footer||'').toUpperCase(),74,637,700);
+ const selected=selectedProfileCardElement();
+ if(selected){const b=cardElementBounds(selected);ctx.save();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.setLineDash([8,6]);ctx.strokeRect(Math.max(1,b.x-5),Math.max(1,b.y-5),Math.min(W-2,b.w+10),Math.min(H-2,b.h+10));ctx.setLineDash([]);ctx.restore()}
  ctx.restore();ctx.strokeStyle='rgba(255,255,255,.32)';ctx.lineWidth=2;drawCardRoundRect(ctx,1,1,W-2,H-2,38);ctx.stroke();
 }
 async function loadProfileCardFile(file,kind){
@@ -1719,7 +1795,7 @@ function downloadProfileCard(){
  catch(e){notify('Bild kann nicht exportiert werden','Das Profilbild erlaubt keinen Canvas-Export. Bitte ein eigenes Avatarbild hochladen.')}
 }
 function closeProfileCardResources(){
- profileCardAvatarImage?.close?.();profileCardBackgroundImage?.close?.();profileCardAvatarImage=null;profileCardBackgroundImage=null;
+ profileCardAvatarImage?.close?.();profileCardBackgroundImage?.close?.();profileCardAvatarImage=null;profileCardBackgroundImage=null;profileCardDrag=null;
  if(profileCardRobloxAvatar)profileCardRobloxAvatar.src='';profileCardRobloxAvatar=null;profileCardState=null;
  const canvas=$('#profileCardCanvas');if(canvas){canvas.width=1;canvas.height=1}
 }
@@ -2084,11 +2160,12 @@ async function shareProfile(){if(!data.user)return;const url=`https://www.roblox
 $('#recClear').onclick=clearRecent;
 document.addEventListener('input',e=>{
  const field=e.target.closest('[data-card-field]');
- if(field&&profileCardState){const key=field.dataset.cardField;profileCardState[key]=field.type==='checkbox'?field.checked:field.value;drawProfileCard();return}
- const label=e.target.closest('[data-card-stat-label]');if(label&&profileCardState){profileCardState.stats[+label.dataset.cardStatLabel].label=label.value;drawProfileCard();return}
- const value=e.target.closest('[data-card-stat-value]');if(value&&profileCardState){profileCardState.stats[+value.dataset.cardStatValue].value=value.value;drawProfileCard()}
+ if(field&&profileCardState){const key=field.dataset.cardField;profileCardState[key]=field.value;drawProfileCard();return}
+ const prop=e.target.closest('[data-card-prop]');if(prop){updateProfileCardProperty(prop);return}
 });
 document.addEventListener('change',e=>{
+ const field=e.target.closest('[data-card-field]');if(field&&profileCardState){profileCardState[field.dataset.cardField]=field.value;drawProfileCard()}
+ const prop=e.target.closest('[data-card-prop]');if(prop)updateProfileCardProperty(prop);
  const file=e.target.closest('[data-card-file]');if(file){loadProfileCardFile(file.files&&file.files[0],file.dataset.cardFile);file.value=''}
 });
 /* ---------- Events ---------- */
@@ -2107,6 +2184,10 @@ document.addEventListener('click',e=>{
  if(action==='download-profile-card'){downloadProfileCard();return}
  if(action==='reset-profile-card'){openProfileCardEditor();return}
  if(action==='reset-card-images'){resetProfileCardImages();return}
+ if(action==='add-card-text'){addProfileCardText();return}
+ if(action==='card-layer-up'){moveProfileCardLayer(1);return}
+ if(action==='card-layer-down'){moveProfileCardLayer(-1);return}
+ if(action==='delete-card-element'){deleteProfileCardElement();return}
  if(action==='share-profile'){shareProfile();return}
  if(action==='export-profile'){exportProfile();return}
  if(action==='refresh-profile'){if(data.user){rlCache.clear();search(String(data.userId))}return}

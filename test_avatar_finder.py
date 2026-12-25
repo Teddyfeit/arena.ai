@@ -135,12 +135,16 @@ class AvatarFinderTests(unittest.TestCase):
         page = tool_hub.PAGE
         for marker in (
             'data-action="make-profile-card"', 'function openProfileCardEditor()',
-            'function drawProfileCard()', 'canvas.toBlob', 'data-card-file="background"',
-            'maxCache:120', 'content-visibility:auto', 'Bilder bleiben lokal auf deinem Gerät',
+            'function drawProfileCard()', 'function startProfileCardDrag(event)',
+            'function moveProfileCardDrag(event)', 'function addProfileCardText()',
+            'data-card-prop="text"', 'data-card-file="background"', 'data-action="add-card-text"',
+            'data-action="card-layer-up"', 'data-action="card-layer-down"',
+            'canvas.toBlob', 'maxCache:120', 'content-visibility:auto', 'Alles bleibt lokal auf deinem Gerät',
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, page)
-        self.assertIn("Roblox-Avatar / Hintergrund zurücksetzen", page)
+        self.assertIn("Avatar / Hintergrund zurücksetzen", page)
+        self.assertIn("Ziehe Elemente direkt auf der Karte", page)
 
     def test_avatar_design_and_preferences_remain_in_page(self):
         page = tool_hub.PAGE
