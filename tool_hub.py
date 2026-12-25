@@ -2,7 +2,7 @@
 # Start with: python tool_hub.py
 from __future__ import annotations
 
-import argparse, os, sys, json, re, time, sqlite3, threading, webbrowser, subprocess
+import argparse, os, sys, json, re, time, sqlite3, threading
 import urllib.request, urllib.error, urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
@@ -16,9 +16,14 @@ except Exception:
 PORT = 8765
 MAX_PARALLEL = 10
 TRIES = 4
-DB_FILE = "cache.db"
-
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+APP_SOURCE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    APP_DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "FIELDKIT")
+    os.makedirs(APP_DATA_DIR, exist_ok=True)
+else:
+    APP_DATA_DIR = APP_SOURCE_DIR
+    os.chdir(APP_SOURCE_DIR)
+DB_FILE = os.path.join(APP_DATA_DIR, "cache.db")
 
 ALLOWED_HOSTS = {
     "users.roblox.com", "avatar.roblox.com", "thumbnails.roblox.com",
@@ -356,17 +361,6 @@ class H(BaseHTTPRequestHandler):
         p = self.path
         try:
             path = urllib.parse.urlparse(p).path
-            static_assets = {
-                "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
-                "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
-                "/icons/icon-192.png": ("icons/icon-192.png", "image/png"),
-                "/icons/icon-512.png": ("icons/icon-512.png", "image/png"),
-                "/icons/maskable-512.png": ("icons/maskable-512.png", "image/png"),
-            }
-            if path in static_assets:
-                filename, content_type = static_assets[path]
-                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), filename), "rb") as asset:
-                    return self.out(200, asset.read(), content_type)
             if path == "/health":
                 return self.jout({"ok": True, "app": "FIELDKIT Roblox Avatar Finder", "tools": ["avatar-finder"]})
             if path in ("/", "/index.html", "/test.html", "/avatar", "/avatar-finder"):
@@ -479,13 +473,8 @@ PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FIELDKIT · Roblox Avatar Finder</title>
-<meta name="theme-color" content="#5865f2">
-<meta name="description" content="Roblox Avatar Finder — öffentliche Profile, Avatare, Outfits und Items entdecken.">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="FIELDKIT">
+<meta name="theme-color" content="#191a2b">
+<meta name="description" content="FIELDKIT Roblox Avatar Finder">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -1067,10 +1056,6 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 #toolPickerCards .launch-card{width:100%;min-height:130px;padding:17px;text-align:left;color:var(--txt);font:inherit;cursor:pointer;appearance:none;-webkit-appearance:none}
 #toolPickerCards .launch-card:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 @media(max-width:520px){#toolPickerGate{padding:12px}#toolPickerGate .picker-panel{padding:20px 16px;border-radius:20px}#toolPickerCards{grid-template-columns:1fr;gap:8px}#toolPickerCards .launch-card{min-height:120px;padding:12px}}
-.app-install-wrap{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:17px}
-.app-install{height:38px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--glass2);color:var(--txt);font:650 12px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:inset 0 1px var(--rim),0 4px 14px rgba(0,0,0,.07);transition:transform .2s,background .2s}
-.app-install:hover{transform:translateY(-2px);background:color-mix(in srgb,var(--acc) 12%,var(--glass2))}
-#installHint{max-width:290px;color:var(--sub);font-size:10px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -1135,7 +1120,6 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
   <h1 id="toolPickerTitle">Welches Tool möchtest du benutzen?</h1>
   <p class="picker-intro">Dein Roblox-Profil-Dashboard. Durchsuche Profile, Avatare, Outfits und Items.</p>
   <div class="grid" id="toolPickerCards" aria-label="Roblox Avatar Finder starten"></div>
-  <div class="app-install-wrap"><button type="button" class="app-install" id="installAppButton">Als App installieren</button><span id="installHint">Einmal installieren — direkt vom Desktop oder Startbildschirm öffnen.</span></div>
  </div>
 </div>
 <div class="dock" id="dock"></div>
@@ -1956,28 +1940,6 @@ if(cursorAura&&matchMedia('(pointer:fine)').matches){
  document.documentElement.addEventListener('mouseleave',()=>cursorAura.classList.remove('visible'));
 }
 
-/* ---------- Installierbare Web-App ---------- */
-let deferredInstallPrompt=null;
-const installButton=$('#installAppButton');
-window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;installButton.textContent='App installieren'});
-window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;installButton.textContent='App installiert';$('#installHint').textContent='FIELDKIT ist jetzt auf deinem Gerät installiert.'});
-installButton.addEventListener('click',async()=>{
- if(deferredInstallPrompt){
-  deferredInstallPrompt.prompt();
-  const choice=await deferredInstallPrompt.userChoice;
-  if(choice.outcome==='accepted')installButton.textContent='App wird installiert …';
-  deferredInstallPrompt=null;
-  return;
- }
- const isApple=/iphone|ipad|ipod/i.test(navigator.userAgent);
- const isStandalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
- if(isStandalone){notify('FIELDKIT App','Die App läuft bereits im eigenen App-Fenster.');return}
- notify('FIELDKIT installieren',isApple?'In Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.':'Im Browser-Menü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen.');
-});
-if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
- window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{}));
-}
-
 /* ---------- Start ---------- */
 function clock(){$('#clock').textContent=new Date().toLocaleString('de-DE',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
 if(innerWidth>760)setSidebarWidth(localStorage.getItem('af-sidebar-width')||178,false);
@@ -1990,65 +1952,92 @@ if(location.protocol==='file:')setTimeout(()=>showAlert("So geht's nicht",'Bitte
 """
 
 
-# ---------------------------------------------------------------- App-Fenster
-def find_app_browser():
-    """Sucht Edge oder Chrome: die starten die Seite ohne Adressleiste (wie eine App)."""
-    pf = [os.environ.get("ProgramFiles", r"C:\Program Files"),
-          os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
-          os.environ.get("LOCALAPPDATA", "")]
-    names = [
-        r"Microsoft\Edge\Application\msedge.exe",
-        r"Google\Chrome\Application\chrome.exe",
-    ]
-    for base in pf:
-        for n in names:
-            p = os.path.join(base, n)
-            if base and os.path.exists(p):
-                return p
-    return None
+# ---------------------------------------------------------------- Native Desktop-App
+def _native_error(message):
+    """Show a Windows dialog for startup/runtime errors without opening a browser."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, message, "FIELDKIT", 0x10)
+            return
+        except Exception:
+            pass
+    print(message, file=sys.stderr)
 
 
-def open_app(url, srv):
-    """Öffnet die Seite als App-Fenster. Schließt man das Fenster, beendet sich das Programm."""
-    exe = find_app_browser()
-    if not exe:
-        webbrowser.open(url)
-        return
-    profile = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_profile")
+def run_desktop_app(server, url):
+    """Serve the app in an embedded native WebView window; never spawn an external browser."""
     try:
-        proc = subprocess.Popen([exe, "--app=" + url, "--window-size=1280,860",
-                                 "--user-data-dir=" + profile, "--no-first-run"])
-    except OSError:
-        webbrowser.open(url)
-        return
-    proc.wait()
-    srv.shutdown()
+        import webview
+    except ImportError:
+        _native_error(
+            "FIELDKIT benötigt die Desktop-Komponente pywebview.\n\n"
+            "Installiere die Abhängigkeiten mit:\n"
+            "python -m pip install -r requirements.txt\n\n"
+            "Oder starte die fertige FIELDKIT.exe."
+        )
+        server.server_close()
+        return 2
+
+    try:
+        server_thread = threading.Thread(target=server.serve_forever, name="fieldkit-http", daemon=True)
+        server_thread.start()
+        webview.create_window(
+            "FIELDKIT — Roblox Avatar Finder",
+            url,
+            width=1360,
+            height=900,
+            min_size=(900, 640),
+            background_color="#191a2b",
+            private_mode=False,
+        )
+        if sys.platform == "win32":
+            webview.start(gui="edgechromium", debug=False)
+        else:
+            webview.start(debug=False)
+        return 0
+    except Exception as exc:
+        _native_error(
+            "FIELDKIT konnte das native App-Fenster nicht starten.\n\n"
+            "Unter Windows wird die Microsoft Edge WebView2 Runtime benötigt.\n"
+            "Installiere oder repariere sie und starte FIELDKIT erneut.\n\n"
+            f"Details: {exc}"
+        )
+        return 1
+    finally:
+        if server_thread.is_alive():
+            server.shutdown()
+            server_thread.join(timeout=5)
+        server.server_close()
 
 
 # ---------------------------------------------------------------- Start
 def main():
-    parser = argparse.ArgumentParser(description="Run the FIELDKIT Roblox Avatar Finder.")
-    parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: localhost)")
-    parser.add_argument("--port", type=int, default=PORT, help="Port (default: 8765)")
-    parser.add_argument("--no-browser", action="store_true", help="Do not open a browser automatically")
+    parser = argparse.ArgumentParser(description="Run the FIELDKIT Roblox Avatar Finder desktop app.")
+    parser.add_argument("--host", default="127.0.0.1", help=argparse.SUPPRESS)
+    parser.add_argument("--port", type=int, default=PORT, help="Local app server port (default: 8765)")
+    parser.add_argument("--no-browser", "--server-only", action="store_true",
+                        help="Run the HTTP server only, without opening the desktop app")
     parser.add_argument("--avatar-only", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        srv = Srv((args.host, args.port), H)
+        server = Srv((args.host, args.port), H)
     except OSError as exc:
-        print(f"Port {args.port} konnte nicht geöffnet werden: {exc}")
-        return
-    browser_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
-    url = f"http://{browser_host}:{args.port}/"
-    print(f"FIELDKIT Avatar Finder läuft unter {url}")
-    if not args.no_browser:
-        threading.Timer(.7, webbrowser.open, [url]).start()
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        srv.server_close()
+        _native_error(f"FIELDKIT konnte den lokalen App-Server auf Port {args.port} nicht starten.\n\n{exc}")
+        return 1
+
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"FIELDKIT Desktop-App startet ({url})")
+    if args.no_browser:
+        print("Server-only mode enabled; no browser or desktop window will be opened.")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
+    return run_desktop_app(server, url)
 
 
 if __name__ == "__main__":

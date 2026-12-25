@@ -1,25 +1,28 @@
-# FIELDKIT — Roblox Avatar Finder
+# FIELDKIT — Windows Desktop App
 
-FIELDKIT is an installable Progressive Web App (PWA) for exploring public Roblox profile information. It starts with one tool: **Roblox Avatar Finder**.
+FIELDKIT is a standalone desktop application for exploring public Roblox profiles. It opens in its own native app window using the Windows WebView2 control — **it does not launch Brave, Edge, Chrome, or another browser window**. The full interface is embedded in `tool_hub.py`; there are no adjacent manifest, service-worker, or image files for the app to look up at startup.
 
-Features include profile search by username or user ID, avatars and public profile details, outfits and catalog items, games and groups, favorites, recent searches, and data export. Roblox responses are cached locally in SQLite.
+## Build the Windows app
 
-## Run it
+Requirements: Windows 10/11, Python 3.10+, and the Microsoft Edge WebView2 Runtime (usually already installed with Windows/Edge).
 
-```bash
-python tool_hub.py
+1. Download the complete project folder (not only the raw `tool_hub.py` file).
+2. Double-click `build_windows.bat` (or download the latest `FIELDKIT-Windows` build artifact from this repository's Actions tab).
+3. Launch the generated `dist/FIELDKIT.exe`.
+
+The build script installs `pywebview` and PyInstaller, then packages the app as a single executable. The executable keeps cache and local app data under `%LOCALAPPDATA%\\FIELDKIT`.
+
+## Run from source
+
+```bat
+py -3 -m pip install -r requirements.txt
+py -3 tool_hub.py
 ```
 
-The app opens at `http://127.0.0.1:8765`. Keep the Python process running while using the local app. No third-party Python packages are required.
-
-## Install it like an app
-
-Open FIELDKIT in a supported browser and choose **Als App installieren** on the start screen. On iPhone/iPad, open it in Safari, tap **Share**, then **Add to Home Screen**. Once installed, it launches in its own app window. The app shell can reopen offline; live Roblox profile searches still need a network connection and the local Python server must be running.
-
-Browser installation requires a secure context (HTTPS or localhost). For installation on other devices, host the app over HTTPS and include `tool_hub.py`, `manifest.webmanifest`, `sw.js`, and the `icons/` directory. This repository does not itself provide public hosting or a permanent public URL.
+This also opens a native FIELDKIT window. To run only the local HTTP server for development/preview, use `py -3 tool_hub.py --server-only`; that mode does not open a browser or app window.
 
 ## Tests
 
-```bash
-python -m unittest -v test_avatar_finder.py
+```bat
+py -3 -m unittest -v test_avatar_finder.py
 ```

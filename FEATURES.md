@@ -1,19 +1,18 @@
-# FIELDKIT — Roblox Avatar Finder
+# FIELDKIT — Windows Desktop App
 
-FIELDKIT is an installable Progressive Web App with one tool: Roblox Avatar Finder.
+FIELDKIT is a native-window desktop app hosted by WebView2. It does not spawn an external browser. The full UI is embedded in Python so the source-file launch does not depend on extra HTML, manifest, service-worker, or icon files.
 
 - Search Roblox users by username or user ID.
-- View public avatar, profile, and presence details when Roblox provides them.
-- Explore outfits, catalog items, games, groups, and roles.
-- Save favorites and recent searches locally.
-- Filter, sort, and export profile and item data.
-- Cache Roblox responses locally in SQLite.
-- Install from a supported browser and launch in a standalone app window.
-- Cache the app shell for offline reopening; live Roblox queries require internet and the Python server.
+- View public avatar, profile, presence, outfits, catalog items, games, and groups.
+- Save favorites and recent searches locally; filter and export profile/item data.
+- Store app cache and local data under `%LOCALAPPDATA%\\FIELDKIT` in the packaged Windows executable.
+- Build one Windows executable with `build_windows.bat`.
 
-## Start and test
+## Windows launch
 
-```bash
-python tool_hub.py
-python -m unittest -v test_avatar_finder.py
+```bat
+py -3 -m pip install -r requirements.txt
+py -3 tool_hub.py
 ```
+
+To package it, double-click `build_windows.bat`; the output is `dist/FIELDKIT.exe`. The target computer needs the Microsoft Edge WebView2 Runtime.

@@ -2,6 +2,9 @@
 cache.db*
 app_profile/
 __pycache__/
+build/
+dist/
+/FIELDKIT.spec
 discord_watchlist.json
 username_ideas.tmp
 .username-ideas-*.tmp

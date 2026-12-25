@@ -80,24 +80,26 @@ class AvatarFinderTests(unittest.TestCase):
         self.assertEqual(info["app"], "FIELDKIT Roblox Avatar Finder")
         self.assertEqual(info["tools"], ["avatar-finder"])
 
-    def test_pwa_manifest_service_worker_and_icons_are_served(self):
-        with self.request("/manifest.webmanifest") as response:
-            manifest = json.loads(response.read())
-            self.assertIn("manifest+json", response.headers.get("Content-Type", ""))
-        self.assertEqual(manifest["display"], "standalone")
-        self.assertEqual(manifest["start_url"], "/")
-        with self.request("/sw.js") as response:
-            worker = response.read().decode()
-            self.assertIn("javascript", response.headers.get("Content-Type", ""))
-        self.assertIn("/x/", worker)
-        self.assertIn("Never cache Roblox lookups", worker)
-        for icon in ("/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png"):
-            with self.subTest(icon=icon):
-                with self.request(icon) as response:
-                    self.assertEqual(response.headers.get("Content-Type"), "image/png")
-                    self.assertTrue(response.read().startswith(bytes.fromhex("89504e470d0a1a0a")))
-        self.assertIn('rel="manifest" href="/manifest.webmanifest"', tool_hub.PAGE)
-        self.assertIn("beforeinstallprompt", tool_hub.PAGE)
+    def test_native_desktop_window_uses_embedded_webview(self):
+        from unittest.mock import Mock
+        native_webview = Mock()
+        native_webview.create_window.return_value = object()
+        server = Mock()
+        with patch.dict(sys.modules, {"webview": native_webview}), patch.object(tool_hub.sys, "platform", "win32"):
+            result = tool_hub.run_desktop_app(server, "http://127.0.0.1:8765/")
+        self.assertEqual(result, 0)
+        native_webview.create_window.assert_called_once()
+        native_webview.start.assert_called_once_with(gui="edgechromium", debug=False)
+        server.serve_forever.assert_called_once()
+        server.server_close.assert_called_once()
+        self.assertIn("webview.create_window", Path(__file__).with_name("tool_hub.py").read_text())
+        self.assertNotIn("webbrowser.open", Path(__file__).with_name("tool_hub.py").read_text())
+
+    def test_browser_install_and_pwa_assets_are_not_required(self):
+        self.assertNotIn("installAppButton", tool_hub.PAGE)
+        self.assertNotIn("manifest.webmanifest", tool_hub.PAGE)
+        source = Path(__file__).with_name("tool_hub.py").read_text()
+        self.assertNotIn('"/sw.js"', source)
 
     def test_avatar_design_and_preferences_remain_in_page(self):
         page = tool_hub.PAGE

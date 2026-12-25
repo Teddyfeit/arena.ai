@@ -1,0 +1,2 @@
+pywebview>=5.4,<7
+PyInstaller>=6.10,<7
