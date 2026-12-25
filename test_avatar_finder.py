@@ -115,6 +115,7 @@ class AvatarFinderTests(unittest.TestCase):
             source = archive.read("FIELDKIT/tool_hub.py").decode()
             self.assertIn("webview.create_window", source)
             self.assertIn("private_mode=False", source)
+            self.assertIn("MAX_OUTFITS_PER_USER = 200", source)
             self.assertIn("FIELDKIT/icons/fieldkit.ico", archive.namelist())
 
     def test_avatar_design_and_preferences_remain_in_page(self):
@@ -196,6 +197,24 @@ class AvatarFinderTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as error:
             self.request("/api/https%3A%2F%2Fexample.org%2F")
         self.assertEqual(error.exception.code, 403)
+
+    def test_outfit_list_fetches_up_to_200_across_four_roblox_pages(self):
+        import urllib.parse
+        queried_pages = []
+        def cached_page(url, call, ttl):
+            page = int(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["page"][0])
+            queried_pages.append(page)
+            start = (page - 1) * tool_hub.OUTFIT_PAGE_SIZE + 1
+            rows = [{"id": item_id, "name": "Avatar %d" % item_id}
+                    for item_id in range(start, start + tool_hub.OUTFIT_PAGE_SIZE)]
+            return 200, json.dumps({"data": rows}).encode(), "MISS"
+        with patch("tool_hub.cached", side_effect=cached_page), patch("tool_hub.thumbs", return_value={}):
+            code, body, tag = tool_hub.outfits_payload(87654321)
+        result = json.loads(body)
+        self.assertEqual(code, 200)
+        self.assertEqual(result["count"], 200)
+        self.assertEqual(len(result["data"]), 200)
+        self.assertEqual(queried_pages, [1, 2, 3, 4])
 
     def test_outfit_route_rejects_non_numeric_ids(self):
         with self.assertRaises(HTTPError) as error:

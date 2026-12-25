@@ -38,6 +38,8 @@ THUMB_OUTFITS = "https://thumbnails.roblox.com/v1/users/outfits?size=150x150&for
 CATALOG_URL = "https://catalog.roblox.com/v1/catalog/items/details"
 # Outfit-Inhalte ändern sich selten: 7 Tage merken, damit jede Abfrage nur einmal an Roblox geht
 OUTFIT_TTL = 7 * 24 * 3600
+OUTFIT_PAGE_SIZE = 50  # Roblox API page size cap
+MAX_OUTFITS_PER_USER = 200
 
 # ---------------------------------------------------------------- Datenbank
 DB = sqlite3.connect(DB_FILE, check_same_thread=False)
@@ -289,14 +291,50 @@ def warm(ids):
             pass
 
 
+def _fetch_outfit_pages(uid, url_template, fresh=False):
+    """Fetch at most 200 saved avatars, following Roblox's 50-items-per-page cap."""
+    rows, seen = [], set()
+    last_error = None
+    page_count = (MAX_OUTFITS_PER_USER + OUTFIT_PAGE_SIZE - 1) // OUTFIT_PAGE_SIZE
+    for page in range(1, page_count + 1):
+        url = url_template.format(uid=uid, page=page, page_size=OUTFIT_PAGE_SIZE)
+        if fresh:
+            db_del(url)
+        code, body, _ = cached(url, lambda u=url: upstream(u), 120)
+        if code != 200:
+            last_error = (code, body)
+            if rows:
+                break
+            return None, last_error
+        try:
+            batch = json.loads(body).get("data") or []
+        except Exception:
+            batch = []
+        batch = [row for row in batch if isinstance(row, dict) and isinstance(row.get("id"), int)]
+        if not batch:
+            break
+        for row in batch:
+            if row["id"] not in seen:
+                rows.append(row)
+                seen.add(row["id"])
+                if len(rows) >= MAX_OUTFITS_PER_USER:
+                    break
+        if len(rows) >= MAX_OUTFITS_PER_USER or len(batch) < OUTFIT_PAGE_SIZE:
+            break
+    return rows, last_error
+
+
 def outfits_payload(uid, fresh=False):
     key = "OUTFITS %d" % uid
-    urls = [
-        "https://avatar.roblox.com/v1/users/%d/outfits?itemsPerPage=50&page=1" % uid,
-        "https://avatar.roblox.com/v2/avatar/users/%d/outfits?page=1&itemsPerPage=50&isEditable=true" % uid,
+    url_templates = [
+        "https://avatar.roblox.com/v1/users/{uid}/outfits?itemsPerPage={page_size}&page={page}",
+        "https://avatar.roblox.com/v2/avatar/users/{uid}/outfits?page={page}&itemsPerPage={page_size}&isEditable=true",
     ]
+    page_urls = [template.format(uid=uid, page=page, page_size=OUTFIT_PAGE_SIZE)
+                 for template in url_templates
+                 for page in range(1, (MAX_OUTFITS_PER_USER // OUTFIT_PAGE_SIZE) + 1)]
     if fresh:
-        db_del(key, *urls)
+        db_del(key, *page_urls)
     r = db_get(key)
     if r and r[2] > time.time():
         return r[0], r[1], "HIT"
@@ -308,31 +346,26 @@ def outfits_payload(uid, fresh=False):
             return r[0], r[1], "HIT"
         rows = None
         last = (502, b'{"error":"Roblox nicht erreichbar"}')
-        for u in urls:
-            code, body, _ = cached(u, lambda u=u: upstream(u), 120)
-            if code == 200:
-                try:
-                    d = json.loads(body).get("data") or []
-                except Exception:
-                    d = []
-                d = [x for x in d if isinstance(x, dict) and isinstance(x.get("id"), int)]
-                if d:
-                    rows = d
-                    break
-                if rows is None:
-                    rows = []
-            else:
-                last = (code, body)
+        for template in url_templates:
+            fetched, error = _fetch_outfit_pages(uid, template, fresh=fresh)
+            if fetched:
+                rows = fetched[:MAX_OUTFITS_PER_USER]
+                break
+            if error:
+                last = error
+            elif rows is None:
+                rows = []
         if rows is None:
             return last[0], last[1], "MISS"
-        ids = [x["id"] for x in rows]
+        ids = [row["id"] for row in rows]
         try:
-            th = thumbs(THUMB_OUTFITS, ids) if ids else {}
+            thumbnails = thumbs(THUMB_OUTFITS, ids) if ids else {}
         except Exception:
-            th = {}
-        data = [{"id": x["id"], "name": x.get("name") or "Outfit", "thumbnail": th.get(str(x["id"]))} for x in rows]
+            thumbnails = {}
+        data = [{"id": row["id"], "name": row.get("name") or "Outfit",
+                 "thumbnail": thumbnails.get(str(row["id"]))} for row in rows]
         out = json.dumps({"data": data, "count": len(data)}).encode("utf-8")
-        missing = any(x["thumbnail"] is None for x in data)
+        missing = any(row["thumbnail"] is None for row in data)
         db_put(key, 200, out, 15 if missing else 90)
         return 200, out, "MISS"
 
