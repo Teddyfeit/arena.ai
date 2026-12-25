@@ -356,6 +356,17 @@ class H(BaseHTTPRequestHandler):
         p = self.path
         try:
             path = urllib.parse.urlparse(p).path
+            static_assets = {
+                "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
+                "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+                "/icons/icon-192.png": ("icons/icon-192.png", "image/png"),
+                "/icons/icon-512.png": ("icons/icon-512.png", "image/png"),
+                "/icons/maskable-512.png": ("icons/maskable-512.png", "image/png"),
+            }
+            if path in static_assets:
+                filename, content_type = static_assets[path]
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), filename), "rb") as asset:
+                    return self.out(200, asset.read(), content_type)
             if path == "/health":
                 return self.jout({"ok": True, "app": "FIELDKIT Roblox Avatar Finder", "tools": ["avatar-finder"]})
             if path in ("/", "/index.html", "/test.html", "/avatar", "/avatar-finder"):
@@ -467,7 +478,14 @@ PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Avatar Finder</title>
+<title>FIELDKIT · Roblox Avatar Finder</title>
+<meta name="theme-color" content="#5865f2">
+<meta name="description" content="Roblox Avatar Finder — öffentliche Profile, Avatare, Outfits und Items entdecken.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="FIELDKIT">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -1048,7 +1066,11 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 #toolPickerCards{grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:12px}
 #toolPickerCards .launch-card{width:100%;min-height:130px;padding:17px;text-align:left;color:var(--txt);font:inherit;cursor:pointer;appearance:none;-webkit-appearance:none}
 #toolPickerCards .launch-card:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
-@media(max-width:520px){#toolPickerGate{padding:12px}#toolPickerGate .picker-panel{padding:20px 16px;border-radius:20px}#toolPickerCards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#toolPickerCards .launch-card{min-height:120px;padding:12px}}
+@media(max-width:520px){#toolPickerGate{padding:12px}#toolPickerGate .picker-panel{padding:20px 16px;border-radius:20px}#toolPickerCards{grid-template-columns:1fr;gap:8px}#toolPickerCards .launch-card{min-height:120px;padding:12px}}
+.app-install-wrap{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:17px}
+.app-install{height:38px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--glass2);color:var(--txt);font:650 12px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:inset 0 1px var(--rim),0 4px 14px rgba(0,0,0,.07);transition:transform .2s,background .2s}
+.app-install:hover{transform:translateY(-2px);background:color-mix(in srgb,var(--acc) 12%,var(--glass2))}
+#installHint{max-width:290px;color:var(--sub);font-size:10px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -1111,8 +1133,9 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
  <div class="picker-panel hero">
   <div class="picker-eyebrow"><i></i> ROBLOX AVATAR FINDER</div>
   <h1 id="toolPickerTitle">Welches Tool möchtest du benutzen?</h1>
-  <p class="picker-intro">Starte den Roblox Avatar Finder.</p>
-  <div class="grid" id="toolPickerCards" aria-label="Tools auswählen"></div>
+  <p class="picker-intro">Dein Roblox-Profil-Dashboard. Durchsuche Profile, Avatare, Outfits und Items.</p>
+  <div class="grid" id="toolPickerCards" aria-label="Roblox Avatar Finder starten"></div>
+  <div class="app-install-wrap"><button type="button" class="app-install" id="installAppButton">Als App installieren</button><span id="installHint">Einmal installieren — direkt vom Desktop oder Startbildschirm öffnen.</span></div>
  </div>
 </div>
 <div class="dock" id="dock"></div>
@@ -1931,6 +1954,28 @@ if(cursorAura&&matchMedia('(pointer:fine)').matches){
   document.body.appendChild(ripple);setTimeout(()=>ripple.remove(),700);
  });
  document.documentElement.addEventListener('mouseleave',()=>cursorAura.classList.remove('visible'));
+}
+
+/* ---------- Installierbare Web-App ---------- */
+let deferredInstallPrompt=null;
+const installButton=$('#installAppButton');
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;installButton.textContent='App installieren'});
+window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;installButton.textContent='App installiert';$('#installHint').textContent='FIELDKIT ist jetzt auf deinem Gerät installiert.'});
+installButton.addEventListener('click',async()=>{
+ if(deferredInstallPrompt){
+  deferredInstallPrompt.prompt();
+  const choice=await deferredInstallPrompt.userChoice;
+  if(choice.outcome==='accepted')installButton.textContent='App wird installiert …';
+  deferredInstallPrompt=null;
+  return;
+ }
+ const isApple=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ const isStandalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+ if(isStandalone){notify('FIELDKIT App','Die App läuft bereits im eigenen App-Fenster.');return}
+ notify('FIELDKIT installieren',isApple?'In Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.':'Im Browser-Menü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen.');
+});
+if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
+ window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{}));
 }
 
 /* ---------- Start ---------- */

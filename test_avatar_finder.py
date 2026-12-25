@@ -67,7 +67,7 @@ class AvatarFinderTests(unittest.TestCase):
                 bodies.append(response.read())
         self.assertTrue(all(body == bodies[0] for body in bodies))
         page = bodies[0].decode()
-        self.assertIn("<title>Avatar Finder</title>", page)
+        self.assertIn("<title>FIELDKIT · Roblox Avatar Finder</title>", page)
         for feature in ("Outfits", "Gruppen", "Zuletzt gesucht", "Favoriten", "Technische Daten"):
             with self.subTest(feature=feature):
                 self.assertIn(feature, page)
@@ -80,6 +80,25 @@ class AvatarFinderTests(unittest.TestCase):
         self.assertEqual(info["app"], "FIELDKIT Roblox Avatar Finder")
         self.assertEqual(info["tools"], ["avatar-finder"])
 
+    def test_pwa_manifest_service_worker_and_icons_are_served(self):
+        with self.request("/manifest.webmanifest") as response:
+            manifest = json.loads(response.read())
+            self.assertIn("manifest+json", response.headers.get("Content-Type", ""))
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["start_url"], "/")
+        with self.request("/sw.js") as response:
+            worker = response.read().decode()
+            self.assertIn("javascript", response.headers.get("Content-Type", ""))
+        self.assertIn("/x/", worker)
+        self.assertIn("Never cache Roblox lookups", worker)
+        for icon in ("/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png"):
+            with self.subTest(icon=icon):
+                with self.request(icon) as response:
+                    self.assertEqual(response.headers.get("Content-Type"), "image/png")
+                    self.assertTrue(response.read().startswith(bytes.fromhex("89504e470d0a1a0a")))
+        self.assertIn('rel="manifest" href="/manifest.webmanifest"', tool_hub.PAGE)
+        self.assertIn("beforeinstallprompt", tool_hub.PAGE)
+
     def test_avatar_design_and_preferences_remain_in_page(self):
         page = tool_hub.PAGE
         for marker in ("backdrop-filter", "@keyframes", "af-theme", "af-accent", "af-wallpaper", "af-glass-blur", "af-motion"):
@@ -91,7 +110,7 @@ class AvatarFinderTests(unittest.TestCase):
     def test_initial_picker_only_offers_roblox_avatar_finder(self):
         page = tool_hub.PAGE
         self.assertIn('id="toolPickerGate" role="dialog" aria-modal="true"', page)
-        self.assertIn("Starte den Roblox Avatar Finder.", page)
+        self.assertIn("Dein Roblox-Profil-Dashboard.", page)
         self.assertIn('id="toolPickerCards"', page)
         self.assertIn('class="card fcard launch-card" data-launch-tool="${t.id}"', page)
         self.assertIn("$('#toolPickerCards').innerHTML=APP_TOOLS.map", page)

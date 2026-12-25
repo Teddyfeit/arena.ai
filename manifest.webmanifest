@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "FIELDKIT Roblox Avatar Finder",
+  "short_name": "FIELDKIT",
+  "description": "Roblox-Profile, Avatare, Outfits und öffentliche Profildaten ansehen.",
+  "lang": "de-DE",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#17192b",
+  "theme_color": "#5865f2",
+  "categories": ["games", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
