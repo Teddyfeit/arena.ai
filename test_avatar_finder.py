@@ -117,6 +117,13 @@ class AvatarFinderTests(unittest.TestCase):
             self.assertIn("private_mode=False", source)
             self.assertIn("MAX_OUTFITS_PER_USER = 200", source)
             self.assertIn("FIELDKIT/icons/fieldkit.ico", archive.namelist())
+            builder = archive.read("FIELDKIT/build_windows.bat").decode()
+            self.assertIn("rmdir /s /q \"build\"", builder)
+            self.assertIn("FIELDKIT[-_ ]", builder)
+            self.assertIn("FIELDKIT/README.md", archive.namelist())
+        self.assertIn("Entferne vorherige FIELDKIT-Versionen", bat)
+        self.assertIn("FIELDKIT[-_ ]", bat)
+
 
     def test_avatar_design_and_preferences_remain_in_page(self):
         page = tool_hub.PAGE
