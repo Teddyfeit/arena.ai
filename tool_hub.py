@@ -1,8 +1,8 @@
-# FIELDKIT — Roblox Avatar Finder + OSINT / passive Cyber-OSINT Toolkit.
+# FIELDKIT — Roblox Avatar Finder.
 # Start with: python tool_hub.py
 from __future__ import annotations
 
-import argparse, os, sys, json, re, time, sqlite3, threading, webbrowser, subprocess, ipaddress
+import argparse, os, sys, json, re, time, sqlite3, threading, webbrowser, subprocess
 import urllib.request, urllib.error, urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
@@ -191,510 +191,6 @@ def log(tag, code, url):
 # Public username checks. The status/message/probe distinction follows the
 # MIT-licensed Sherlock project's published site-checking approach; this app keeps
 # a small, curated registry and treats ambiguous platform responses as unverified.
-USERNAME_SITES = [
-    ("GitHub", "https://api.github.com/users/{name}", "https://github.com/{name}", "github_api"),
-    ("GitLab", "https://gitlab.com/api/v4/users?username={name}", "https://gitlab.com/{name}", "gitlab_api"),
-    ("Codeberg", "https://codeberg.org/api/v1/users/{name}", "https://codeberg.org/{name}", "codeberg_api"),
-    ("Reddit", "https://www.reddit.com/user/{name}/about.json", "https://www.reddit.com/user/{name}/", "reddit"),
-    ("npm", "https://registry.npmjs.org/-/user/org.couchdb.user:{name}", "https://www.npmjs.com/~{name}", "npm"),
-    ("Hacker News", "https://hacker-news.firebaseio.com/v0/user/{name}.json", "https://news.ycombinator.com/user?id={name}", "hackernews"),
-    ("Steam", "https://steamcommunity.com/id/{name}", "https://steamcommunity.com/id/{name}", "steam"),
-    ("Dev.to", "https://dev.to/api/users/by_username?url={name}", "https://dev.to/{name}", "devto_api"),
-    ("Medium", "https://medium.com/feed/@{name}", "https://medium.com/@{name}", "medium"),
-    ("SoundCloud", "https://soundcloud.com/{name}", "https://soundcloud.com/{name}", "possible"),
-    ("Twitch", "https://www.twitch.tv/{name}", "https://www.twitch.tv/{name}", "twitch"),
-    ("YouTube", "https://www.youtube.com/@{name}", "https://www.youtube.com/@{name}", "possible"),
-    ("Instagram", "https://www.instagram.com/{name}/", "https://www.instagram.com/{name}/", "possible"),
-    ("TikTok", "https://www.tiktok.com/@{name}", "https://www.tiktok.com/@{name}", "tiktok"),
-    ("X", "https://x.com/{name}", "https://x.com/{name}", "x"),
-    ("Pinterest", "https://www.pinterest.com/{name}/", "https://www.pinterest.com/{name}/", "possible"),
-    ("9GAG", "https://www.9gag.com/u/{name}", "https://www.9gag.com/u/{name}", "http"),
-    ("About.me", "https://about.me/{name}", "https://about.me/{name}", "http"),
-    ("Academia.edu", "https://independent.academia.edu/{name}", "https://independent.academia.edu/{name}", "http"),
-    ("Apple Developer", "https://developer.apple.com/forums/profile/{name}", "https://developer.apple.com/forums/profile/{name}", "http"),
-    ("Archive.org", "https://archive.org/details/@{name}?noscript=true", "https://archive.org/details/@{name}", "message", ("could not fetch an account with user item identifier", "the resource could not be found")),
-    ("Arduino Forum", "https://forum.arduino.cc/u/{name}/summary", "https://forum.arduino.cc/u/{name}/summary", "http"),
-    ("Bandcamp", "https://www.bandcamp.com/{name}", "https://www.bandcamp.com/{name}", "http"),
-    ("Behance", "https://www.behance.net/{name}", "https://www.behance.net/{name}", "http"),
-    ("Chess.com", "https://www.chess.com/callback/user/valid?username={name}", "https://www.chess.com/member/{name}", "chess"),
-    ("DeviantArt", "https://www.deviantart.com/{name}", "https://www.deviantart.com/{name}", "message", ("llama not found",)),
-    ("Disqus", "https://disqus.com/{name}", "https://disqus.com/{name}", "http"),
-    ("Dribbble", "https://dribbble.com/{name}", "https://dribbble.com/{name}", "message", ("whoops, that page is gone",)),
-    ("Flickr", "https://www.flickr.com/people/{name}/", "https://www.flickr.com/people/{name}/", "http"),
-    ("Goodreads", "https://www.goodreads.com/{name}", "https://www.goodreads.com/{name}", "http"),
-    ("Kaggle", "https://www.kaggle.com/{name}", "https://www.kaggle.com/{name}", "http"),
-    ("Keybase", "https://keybase.io/{name}", "https://keybase.io/{name}", "http"),
-    ("Letterboxd", "https://letterboxd.com/{name}/", "https://letterboxd.com/{name}/", "message", ("sorry, we can’t find the page you’ve requested",)),
-    ("Lichess", "https://lichess.org/@/{name}", "https://lichess.org/@/{name}", "http"),
-    ("LinkedIn", "https://www.linkedin.com/in/{name}", "https://www.linkedin.com/in/{name}", "possible"),
-    ("Patreon", "https://www.patreon.com/{name}", "https://www.patreon.com/{name}", "http"),
-    ("Product Hunt", "https://www.producthunt.com/@{name}", "https://www.producthunt.com/@{name}", "possible"),
-    ("Snapchat", "https://www.snapchat.com/add/{name}", "https://www.snapchat.com/add/{name}", "possible"),
-    ("Spotify", "https://open.spotify.com/user/{name}", "https://open.spotify.com/user/{name}", "possible"),
-    ("Telegram", "https://t.me/{name}", "https://t.me/{name}", "telegram"),
-    ("Vimeo", "https://vimeo.com/{name}", "https://vimeo.com/{name}", "http"),
-    ("last.fm", "https://last.fm/user/{name}", "https://last.fm/user/{name}", "http"),
-    ("Mastodon.social", "https://mastodon.social/@{name}", "https://mastodon.social/@{name}", "possible"),
-    ("Tumblr", "https://{name}.tumblr.com/", "https://{name}.tumblr.com/", "possible"),
-]
-USERNAME_UA = "Mozilla/5.0 (compatible; FieldkitPublicProfileCheck/1.0)"
-SHERLOCK_SITES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sherlock_sites.json")
-
-
-def load_sherlock_sites():
-    """Load the bundled, SFW Sherlock site registry; skip duplicate curated entries."""
-    try:
-        with open(SHERLOCK_SITES_FILE, encoding="utf-8") as handle:
-            raw = json.load(handle)
-    except (OSError, ValueError):
-        raw = {}
-    existing = {row[0].casefold() for row in USERNAME_SITES}
-    catalog = []
-    for name, config in raw.items():
-        if not isinstance(config, dict) or name.casefold() in existing:
-            continue
-        probe = config.get("urlProbe") or config.get("url")
-        profile = config.get("url")
-        if not isinstance(probe, str) or not isinstance(profile, str):
-            continue
-        try:
-            probe_host = urllib.parse.urlparse(probe).hostname
-            profile_host = urllib.parse.urlparse(profile).hostname
-        except ValueError:
-            continue
-        if not probe.startswith("https://") or not profile.startswith("https://") or not probe_host or not profile_host:
-            continue
-        catalog.append({"name": name, **config})
-    return catalog
-
-
-SHERLOCK_SITES = load_sherlock_sites()
-USERNAME_SITE_CATALOG = [*USERNAME_SITES, *SHERLOCK_SITES]
-USERNAME_SITE_COUNT = len(USERNAME_SITE_CATALOG)
-
-
-def _replace_sherlock_username(value, username):
-    if isinstance(value, str):
-        return value.replace("{}", username)
-    if isinstance(value, list):
-        return [_replace_sherlock_username(item, username) for item in value]
-    if isinstance(value, dict):
-        return {key: _replace_sherlock_username(item, username) for key, item in value.items()}
-    return value
-
-
-def check_sherlock_site(site, username):
-    """Apply Sherlock's MIT-licensed manifest checks using bounded, read-only HTTP requests."""
-    name = site["name"]
-    encoded = urllib.parse.quote(username, safe="")
-    validation = site.get("regexCheck")
-    if validation:
-        try:
-            if not re.search(validation, username):
-                return {"site": name, "status": "not_found", "url": site["url"].replace("{}", encoded)}
-        except re.error:
-            return {"site": name, "status": "unknown", "url": site["url"].replace("{}", encoded)}
-    profile_url = site["url"].replace("{}", encoded)
-    probe_template = site.get("urlProbe") or site["url"]
-    probe_url = probe_template.replace("{}", encoded)
-    parsed_probe = urllib.parse.urlparse(probe_url)
-    if parsed_probe.scheme != "https" or not parsed_probe.hostname or parsed_probe.username or parsed_probe.password:
-        return {"site": name, "status": "unknown", "url": profile_url}
-    method = str(site.get("request_method", "GET")).upper()
-    if method not in ("GET", "POST"):
-        return {"site": name, "status": "unknown", "url": profile_url}
-    headers = {"User-Agent": USERNAME_UA, "Accept": "text/html,application/json;q=0.9,*/*;q=0.7"}
-    for key, value in (site.get("headers") or {}).items():
-        if isinstance(key, str) and isinstance(value, str) and key.casefold() not in ("host", "content-length", "cookie"):
-            headers[key] = value
-    payload = None
-    if method == "POST":
-        payload = json.dumps(_replace_sherlock_username(site.get("request_payload") or {}, encoded)).encode("utf-8")
-        headers.setdefault("Content-Type", "application/json")
-    request = urllib.request.Request(probe_url, data=payload, headers=headers, method=method)
-    error_types = site.get("errorType", "status_code")
-    if isinstance(error_types, str):
-        error_types = [error_types]
-    try:
-        if "response_url" in error_types:
-            class NoRedirect(urllib.request.HTTPRedirectHandler):
-                def redirect_request(self, req, fp, code, msg, response_headers, newurl):
-                    return None
-            response = urllib.request.build_opener(NoRedirect()).open(request, timeout=3.5)
-        else:
-            response = urllib.request.urlopen(request, timeout=3.5)
-        with response:
-            status, body = response.status, response.read(131072)
-            try:
-                content_type = response.headers.get("Content-Type", "")
-            except Exception:
-                content_type = ""
-    except urllib.error.HTTPError as exc:
-        status, body, content_type = exc.code, exc.read(131072), ""
-    except Exception:
-        return {"site": name, "status": "unknown", "url": profile_url}
-    text = body.decode("utf-8", "ignore")
-    lowered = text.casefold()
-    if status in (403, 429, 503) or any(marker in lowered for marker in ("captcha", "verify you are human", "cf-chl-", "challenge-platform")):
-        outcome = "unknown"
-    elif status in (404, 410):
-        outcome = "not_found"
-    elif status < 200 or status >= 500:
-        outcome = "unknown"
-    else:
-        if not error_types or any(kind not in ("status_code", "message", "response_url") for kind in error_types):
-            outcome = "unknown"
-        else:
-            error_message = site.get("errorMsg")
-            if isinstance(error_message, str):
-                error_message = [error_message]
-            message_missing = any(str(marker).casefold() in lowered for marker in (error_message or []))
-            error_codes = site.get("errorCode", [])
-            if isinstance(error_codes, int):
-                error_codes = [error_codes]
-            if status in error_codes:
-                outcome = "not_found"
-            elif "message" in error_types and error_message:
-                outcome = "not_found" if message_missing else "found" if status < 400 else "unknown"
-            elif "response_url" in error_types and status < 300:
-                outcome = "found"
-            elif "status_code" in error_types and status < 300:
-                if "json" not in content_type.casefold() and not text.lstrip().startswith(("{", "[")):
-                    outcome = "possible"
-                else:
-                    try:
-                        payload_data = json.loads(text)
-                        has_error = (isinstance(payload_data, dict) and
-                                     (bool(payload_data.get("error")) or bool(payload_data.get("errors")) or payload_data.get("success") is False))
-                        outcome = "not_found" if has_error or payload_data == [] else "found" if payload_data else "possible"
-                    except (TypeError, ValueError):
-                        outcome = "possible"
-            elif 300 <= status < 400 and "response_url" in error_types:
-                outcome = "not_found"
-            else:
-                outcome = "not_found" if status < 400 else "unknown"
-    return {"site": name, "status": outcome, "url": profile_url}
-
-
-def check_username_site(site, username):
-    if isinstance(site, dict):
-        return check_sherlock_site(site, username)
-
-    label, probe_tpl, profile_tpl, mode, *site_rules = site
-    error_markers = site_rules[0] if site_rules else ()
-    encoded = urllib.parse.quote(username, safe="")
-    probe_url = probe_tpl.format(name=encoded)
-    profile_url = profile_tpl.format(name=encoded)
-    req = urllib.request.Request(probe_url, headers={
-        "User-Agent": USERNAME_UA,
-        "Accept": "application/json,text/html;q=0.9,*/*;q=0.8",
-        "Range": "bytes=0-65535",
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=4) as response:
-            status, body = response.status, response.read(65536)
-            final_url = response.geturl()
-    except urllib.error.HTTPError as exc:
-        status, body, final_url = exc.code, exc.read(65536), exc.geturl()
-    except Exception:
-        return {"site": label, "status": "unknown", "url": profile_url}
-
-    text = body.decode("utf-8", "ignore").lower()
-    result = "unknown"
-    if status in (404, 410):
-        result = "not_found"
-    elif status == 200:
-        if mode == "github_api":
-            try:
-                payload = json.loads(body)
-                result = "found" if str(payload.get("login", "")).casefold() == username.casefold() else "not_found"
-            except Exception:
-                result = "unknown"
-        elif mode == "gitlab_api":
-            try:
-                payload = json.loads(body)
-                result = "found" if any(str(row.get("username", "")).casefold() == username.casefold() for row in payload if isinstance(row, dict)) else "not_found"
-            except Exception:
-                result = "unknown"
-        elif mode == "codeberg_api":
-            try:
-                payload = json.loads(body)
-                account = payload.get("login") or payload.get("username")
-                result = "found" if isinstance(account, str) and account.casefold() == username.casefold() else "not_found"
-            except Exception:
-                result = "unknown"
-        elif mode == "devto_api":
-            try:
-                payload = json.loads(body)
-                account = payload.get("username")
-                result = "found" if isinstance(account, str) and account.casefold() == username.casefold() else "not_found"
-            except Exception:
-                result = "unknown"
-        elif mode == "reddit":
-            try:
-                payload = json.loads(body)
-                author = (payload.get("data") or {}).get("name")
-                result = "found" if isinstance(author, str) and author.casefold() == username.casefold() else "not_found"
-            except Exception:
-                result = "unknown"
-        elif mode == "npm":
-            try:
-                payload = json.loads(body)
-                account = payload.get("name")
-                result = "found" if isinstance(account, str) and account.casefold() == username.casefold() else "not_found"
-            except Exception:
-                result = "unknown"
-        elif mode == "hackernews":
-            try:
-                payload = json.loads(body)
-                result = "found" if isinstance(payload, dict) and str(payload.get("id", "")).casefold() == username.casefold() else "not_found"
-            except Exception:
-                result = "unknown"
-        elif mode == "steam":
-            if "the specified profile could not be found" in text or "profile not found" in text:
-                result = "not_found"
-            elif "steamcommunity.com/profiles/" in (final_url + text):
-                result = "found"
-            else:
-                result = "possible"
-        elif mode == "message":
-            result = "not_found" if any(marker.casefold() in text for marker in error_markers) else "found"
-        elif mode == "chess":
-            result = "not_found" if "username is valid" in text else "found"
-        elif mode == "telegram":
-            if "<title>telegram messenger</title>" in text:
-                result = "not_found"
-            elif "tgme_username_link" in text:
-                result = "found"
-            else:
-                result = "possible"
-        elif mode == "medium":
-            result = "found" if "<rss" in text and "<channel" in text else "not_found" if "<body" in text else "unknown"
-        elif mode == "twitch":
-            if "twitch is the world&#39;s leading video platform" in text:
-                result = "not_found"
-            else:
-                title = re.search(r"<title[^>]*>(.*?)</title>", text, re.S)
-                result = "found" if title and username.casefold() in title.group(1).casefold() else "possible"
-        elif mode == "tiktok":
-            result = "not_found" if '"statuscode":10221' in text or '"status_code":10221' in text else "possible"
-        elif mode == "x":
-            result = "not_found" if '<div class="error-panel"><span>user ' in text else "possible"
-        elif mode in ("possible", "http"):
-            missing_markers = ("page not found", "user not found", "profile not found", "this page doesn't exist",
-                               "this account doesn't exist", "sorry, this page isn't available", "couldn't find this account")
-            result = "not_found" if any(marker in text for marker in missing_markers) else "possible"
-        else:
-            result = "unknown"
-    return {"site": label, "status": result, "url": profile_url}
-
-
-def search_public_username(username):
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    catalog = USERNAME_SITE_CATALOG
-    results = [None] * len(catalog)
-    with ThreadPoolExecutor(max_workers=20) as pool:
-        jobs = {pool.submit(check_username_site, site, username): i for i, site in enumerate(catalog)}
-        for job in as_completed(jobs):
-            index = jobs[job]
-            site = catalog[index]
-            try:
-                results[index] = job.result()
-            except Exception:
-                label = site[0] if isinstance(site, tuple) else site["name"]
-                template = site[2] if isinstance(site, tuple) else site["url"]
-                profile_url = template.format(name=urllib.parse.quote(username, safe="")) if isinstance(site, tuple) else template.replace("{}", urllib.parse.quote(username, safe=""))
-                results[index] = {"site": label, "status": "unknown", "url": profile_url}
-    return results
-
-
-DISPOSABLE_EMAIL_DOMAINS = {
-    "10minutemail.com", "guerrillamail.com", "mailinator.com", "tempmail.com",
-    "temp-mail.org", "yopmail.com", "getnada.com", "throwawaymail.com",
-}
-DNS_TYPES = {"A": 1, "NS": 2, "CNAME": 5, "SOA": 6, "PTR": 12, "MX": 15, "TXT": 16, "AAAA": 28, "SRV": 33, "CAA": 257}
-
-
-def dns_records(name, record_type):
-    """Read public DNS records via DNS-over-HTTPS; no email mailbox is sent."""
-    rtype = str(record_type).upper()
-    if rtype not in DNS_TYPES:
-        raise ValueError("unsupported DNS record")
-    query = urllib.parse.urlencode({"name": name, "type": rtype})
-    req = urllib.request.Request("https://dns.google/resolve?" + query, headers={
-        "User-Agent": USERNAME_UA, "Accept": "application/dns-json"})
-    with urllib.request.urlopen(req, timeout=5) as response:
-        data = json.loads(response.read(65536))
-    if data.get("Status") not in (0, 3):
-        raise RuntimeError("DNS-Abfrage nicht verfügbar")
-    answers = data.get("Answer") or []
-    return [str(row.get("data", "")).rstrip(".") for row in answers if row.get("type") == DNS_TYPES[rtype] and row.get("data")]
-
-
-def check_email_domain(address):
-    address = str(address or "").strip()
-    if len(address) > 254 or address.count("@") != 1:
-        raise ValueError("Bitte gib eine gültige E-Mail-Adresse ein.")
-    local, domain = address.rsplit("@", 1)
-    if (not local or len(local) > 64 or local.startswith(".") or local.endswith(".") or ".." in local
-            or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+", local)):
-        raise ValueError("Bitte gib eine gültige E-Mail-Adresse ein.")
-    try:
-        domain = domain.rstrip(".").encode("idna").decode("ascii").lower()
-    except UnicodeError as exc:
-        raise ValueError("Die E-Mail-Domain ist ungültig.") from exc
-    labels = domain.split(".")
-    if len(domain) > 253 or len(labels) < 2 or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part) for part in labels):
-        raise ValueError("Die E-Mail-Domain ist ungültig.")
-    try:
-        mx = dns_records(domain, "MX")
-        mx_status = "present" if mx else "missing"
-    except Exception:
-        mx, mx_status = [], "unknown"
-    try:
-        txt_records = dns_records(domain, "TXT")
-        spf = [row for row in txt_records if row.strip('"').casefold().startswith("v=spf1")]
-    except Exception:
-        spf = []
-    try:
-        dmarc = [row for row in dns_records("_dmarc." + domain, "TXT") if row.strip('"').casefold().startswith("v=dmarc1")]
-    except Exception:
-        dmarc = []
-    return {"domain": domain, "mxStatus": mx_status, "mxRecords": mx,
-            "spfRecords": spf, "dmarcRecords": dmarc,
-            "disposableDomain": domain in DISPOSABLE_EMAIL_DOMAINS}
-
-
-def _public_json(url, *, method="GET", payload=None, headers=None, limit=1048576, timeout=7):
-    request_headers = {"User-Agent": USERNAME_UA, "Accept": "application/json"}
-    request_headers.update(headers or {})
-    body = json.dumps(payload).encode("utf-8") if payload is not None else None
-    req = urllib.request.Request(url, data=body, headers=request_headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return json.loads(response.read(limit))
-
-
-def _rdap_lookup(kind, target):
-    path = urllib.parse.quote(target, safe=":" if kind == "ip" else ".-")
-    payload = _public_json("https://rdap.org/%s/%s" % (kind, path), headers={"Accept": "application/rdap+json,application/json"}, limit=262144)
-    events = {str(row.get("eventAction")): row.get("eventDate") for row in payload.get("events", []) if isinstance(row, dict)}
-    result = {key: payload.get(key) for key in ("name", "handle", "country", "startAddress", "endAddress", "type", "status", "port43") if payload.get(key) is not None}
-    if events:
-        result["events"] = {key: events[key] for key in ("registration", "last changed", "expiration") if key in events}
-    if kind == "domain":
-        result["nameservers"] = [str(row.get("ldhName", "")).rstrip(".") for row in payload.get("nameservers", []) if isinstance(row, dict) and row.get("ldhName")][:16]
-        registrar = []
-        for entity in payload.get("entities", []):
-            if isinstance(entity, dict) and "registrar" in (entity.get("roles") or []):
-                vcard = entity.get("vcardArray", [])
-                if len(vcard) > 1:
-                    registrar = [str(row[3]) for row in vcard[1] if isinstance(row, list) and len(row) > 3 and row[0] == "fn"][:3]
-                break
-        if registrar:
-            result["registrar"] = registrar
-    return result
-
-
-def _certificate_transparency(domain):
-    """Passive certificate-transparency search; returns names only, not live-host claims."""
-    query = urllib.parse.urlencode({"q": "%." + domain, "output": "json"})
-    try:
-        payload = _public_json("https://crt.sh/?" + query, limit=2097152, timeout=8)
-    except Exception:
-        return []
-    names = set()
-    for certificate in payload if isinstance(payload, list) else []:
-        for value in str(certificate.get("name_value", "")).splitlines():
-            host = value.strip().lower().rstrip(".")
-            if host.startswith("*."):
-                host = host[2:]
-            if host == domain or host.endswith("." + domain):
-                names.add(host)
-    return sorted(names)[:150]
-
-
-def _shodan_internetdb(address):
-    """Read-only public InternetDB snapshot for global IPs; never scans the target."""
-    if not address.is_global:
-        return None
-    try:
-        payload = _public_json("https://internetdb.shodan.io/" + urllib.parse.quote(str(address), safe=".:"), limit=131072, timeout=6)
-    except Exception:
-        return None
-    return {key: payload.get(key) for key in ("ip", "ports", "hostnames", "cpes", "vulns", "tags") if payload.get(key)}
-
-
-def check_cyber_target(target):
-    """Passive cyber OSINT: RDAP, DNS, CT logs and Shodan's public InternetDB; no scans."""
-    target = str(target or "").strip().rstrip(".")
-    if not target or len(target) > 253 or any(c in target for c in "/@?#"):
-        raise ValueError("Gib eine Domain oder IP-Adresse ohne URL-Pfad ein.")
-    try:
-        address = ipaddress.ip_address(target)
-    except ValueError:
-        address = None
-    if address is not None:
-        if not address.is_global:
-            raise ValueError("Bitte eine öffentliche IP-Adresse eingeben; private und lokale Adressen werden nicht abgefragt.")
-        normalized, kind = str(address), "ip"
-    else:
-        try:
-            normalized = target.encode("idna").decode("ascii").lower()
-        except UnicodeError as idna_exc:
-            raise ValueError("Die Domain ist ungültig.") from idna_exc
-        labels = normalized.split(".")
-        if ("." not in normalized or len(normalized) > 253 or
-                any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label) for label in labels)):
-            raise ValueError("Gib eine gültige Domain oder öffentliche IP-Adresse ein.")
-        kind = "domain"
-    rdap = None
-    try:
-        rdap = _rdap_lookup(kind, normalized)
-    except Exception:
-        pass
-    records, ct_names, threat_intel = {}, [], None
-    if kind == "domain":
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-        query_types = ("A", "AAAA", "CNAME", "NS", "MX", "TXT", "CAA", "SOA")
-        with ThreadPoolExecutor(max_workers=10) as pool:
-            jobs = {pool.submit(dns_records, normalized, record_type): record_type for record_type in query_types}
-            ct_job = pool.submit(_certificate_transparency, normalized)
-            for job, record_type in [(future, jobs[future]) for future in jobs]:
-                try:
-                    answers = job.result(timeout=9)
-                    if answers:
-                        records[record_type] = answers[:20]
-                except Exception:
-                    pass
-            try:
-                ct_names = ct_job.result(timeout=10)
-            except Exception:
-                pass
-    else:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            intel_job = pool.submit(_shodan_internetdb, address)
-            ptr_job = pool.submit(dns_records, address.reverse_pointer, "PTR")
-            try:
-                threat_intel = intel_job.result(timeout=7)
-            except Exception:
-                pass
-            try:
-                ptr = ptr_job.result(timeout=6)
-                if ptr:
-                    records["PTR"] = ptr[:8]
-            except Exception:
-                pass
-    source_links = {"RDAP": "https://rdap.org/%s/%s" % (kind, urllib.parse.quote(normalized, safe=":" if kind == "ip" else ".-"))}
-    if kind == "domain":
-        source_links["Certificate Transparency"] = "https://crt.sh/?" + urllib.parse.urlencode({"q": "%." + normalized})
-    else:
-        source_links["Shodan InternetDB"] = "https://internetdb.shodan.io/" + urllib.parse.quote(normalized, safe=".:")
-    return {"target": normalized, "kind": kind, "rdap": rdap, "dns": records,
-            "certificateNames": ct_names, "threatIntel": threat_intel, "sources": source_links,
-            "scope": "Passive public data only; no port scan or active probing."}
-
-
 # ---------------------------------------------------------------- Bilder
 def thumbs(base, ids, tries=2, wait=0.35):
     """Bilder holen, 'Pending' nachladen. Rückgabe: {id(str): url}"""
@@ -861,8 +357,8 @@ class H(BaseHTTPRequestHandler):
         try:
             path = urllib.parse.urlparse(p).path
             if path == "/health":
-                return self.jout({"ok": True, "app": "FIELDKIT Avatar Finder + OSINT Toolkit", "tools": ["avatar-finder", "osint-toolkit"], "usernameSites": USERNAME_SITE_COUNT})
-            if path in ("/", "/index.html", "/test.html", "/avatar", "/avatar-finder", "/osint", "/osint/username", "/osint/email", "/osint/csint", "/email-lookup", "/cyber-lookup", "/username-finder"):
+                return self.jout({"ok": True, "app": "FIELDKIT Roblox Avatar Finder", "tools": ["avatar-finder"]})
+            if path in ("/", "/index.html", "/test.html", "/avatar", "/avatar-finder"):
                 return self.out(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
             if p == "/favicon.ico":
                 return self.out(204, b"")
@@ -876,21 +372,6 @@ class H(BaseHTTPRequestHandler):
             u = urllib.parse.urlparse(p)
             q = urllib.parse.parse_qs(u.query)
             fresh = bool(q.get("fresh"))
-            if u.path == "/x/username-search":
-                name = (q.get("name") or [""])[0]
-                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,30}", name):
-                    return self.jout({"error": "name"}, 400)
-                return self.jout({"username": name, "results": search_public_username(name)})
-            if u.path == "/x/email-check":
-                try:
-                    return self.jout(check_email_domain((q.get("email") or [""])[0]))
-                except ValueError as exc:
-                    return self.jout({"error": str(exc)}, 400)
-            if u.path == "/x/cyber-check":
-                try:
-                    return self.jout(check_cyber_target((q.get("target") or [""])[0]))
-                except ValueError as exc:
-                    return self.jout({"error": str(exc)}, 400)
             if u.path == "/x/recent":
                 return self.jout(recent_list())
             if u.path.startswith("/x/outfits/"):
@@ -1568,37 +1049,6 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 #toolPickerCards .launch-card{width:100%;min-height:130px;padding:17px;text-align:left;color:var(--txt);font:inherit;cursor:pointer;appearance:none;-webkit-appearance:none}
 #toolPickerCards .launch-card:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 @media(max-width:520px){#toolPickerGate{padding:12px}#toolPickerGate .picker-panel{padding:20px 16px;border-radius:20px}#toolPickerCards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#toolPickerCards .launch-card{min-height:120px;padding:12px}}
-#usernameToolScreen{position:fixed;inset:0;z-index:240;display:none;place-items:center;padding:24px;background:rgba(14,18,32,.3);backdrop-filter:blur(24px) saturate(135%);-webkit-backdrop-filter:blur(24px) saturate(135%)}
-#usernameToolScreen.show{display:grid}
-.username-window{display:flex;flex-direction:column;width:min(1120px,100%);height:min(820px,calc(100dvh - 48px));overflow:hidden;border:1px solid var(--rim);border-radius:25px;background:var(--glass);backdrop-filter:blur(40px) saturate(170%);-webkit-backdrop-filter:blur(40px) saturate(170%);box-shadow:var(--sh),inset 0 1px 0 var(--rim)}
-.username-bar{height:58px;flex:none;display:flex;align-items:center;gap:14px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--glass2)}
-.username-bar h2{font-size:15px}.username-back{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;background:var(--glass2);cursor:pointer}
-.username-content{flex:1;overflow:auto;padding:clamp(20px,4vw,42px)}
-.username-hero{padding:clamp(20px,3vw,32px);border:1px solid var(--line);border-radius:22px;background:linear-gradient(125deg,color-mix(in srgb,var(--acc) 13%,var(--glass2)),var(--glass2));box-shadow:inset 0 1px 0 var(--rim)}
-.username-hero .eyebrow{color:var(--acc);font-size:10px;font-weight:800;letter-spacing:.14em}
-.username-hero h1{margin-top:6px;font-size:clamp(25px,4vw,38px);letter-spacing:-.04em}
-.username-hero p{max-width:700px;margin-top:9px;color:var(--sub);font-size:13px;line-height:1.6}
-.username-search-form{display:flex;gap:10px;margin-top:22px}
-.username-search-form input{height:46px;min-width:0;flex:1;padding:0 14px;border:1px solid var(--line);border-radius:13px;outline:none;background:var(--glass);color:var(--txt);font:inherit}
-.username-search-form input:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
-.username-search-form button{min-width:120px;padding:0 18px;border:0;border-radius:13px;background:var(--acc);color:#fff;font-weight:700;cursor:pointer}
-.username-search-form button:disabled{opacity:.6;cursor:wait}
-#usernameSearchStatus{min-height:25px;margin:15px 0;color:var(--sub);font-size:12px}
-.username-results-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.username-result-card{min-height:96px;padding:15px;display:flex;align-items:center;gap:12px}
-.username-result-icon{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:12px;background:color-mix(in srgb,var(--acc) 15%,transparent);color:var(--acc)}
-.username-result-copy{min-width:0;flex:1}.username-result-copy b,.username-result-copy span{display:block}.username-result-copy span{margin-top:4px;color:var(--sub);font-size:11px}
-.username-result-card a{padding:8px 10px;border-radius:9px;background:var(--glass2);color:var(--acc);font-size:11px;font-weight:700;text-decoration:none;white-space:nowrap}
-.username-details{margin-top:18px;border:1px solid var(--line);border-radius:14px;background:var(--glass2)}.username-details summary{padding:13px 16px;cursor:pointer;color:var(--sub);font-size:12px;font-weight:700}.username-details .username-results-grid{padding:0 12px 12px}
-.username-note{margin-top:20px;padding:13px 15px;border-radius:12px;background:var(--glass2);color:var(--sub);font-size:11px;line-height:1.6}
-@media(max-width:520px){#usernameToolScreen{padding:10px}.username-window{height:calc(100dvh - 20px);border-radius:18px}.username-bar{height:50px;padding:0 12px}.username-content{padding:14px}.username-search-form{flex-direction:column}.username-search-form button{height:44px}}
-.osint-tabs{display:flex;gap:7px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--glass2)}
-.osint-tabs button{padding:8px 13px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--sub);font:600 11px Inter,system-ui,sans-serif;cursor:pointer}
-.osint-tabs button:hover,.osint-tabs button.active{border-color:var(--line);background:var(--glass);color:var(--txt);box-shadow:inset 0 1px var(--rim)}
-.osint-panel[hidden]{display:none!important}
-.lookup-data{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:11px}
-.lookup-data .card{padding:14px}.lookup-data b{display:block;margin-bottom:5px;font-size:12px}.lookup-data span{color:var(--sub);font-size:12px;overflow-wrap:anywhere}
-@media(max-width:520px){.osint-tabs{gap:3px;padding:8px}.osint-tabs button{flex:1;padding:8px 5px;font-size:10px}}
 </style>
 </head>
 <body>
@@ -1659,42 +1109,12 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 
 <div id="toolPickerGate" role="dialog" aria-modal="true" aria-labelledby="toolPickerTitle">
  <div class="picker-panel hero">
-  <div class="picker-eyebrow"><i></i> ROBLOX TOOLKIT</div>
+  <div class="picker-eyebrow"><i></i> ROBLOX AVATAR FINDER</div>
   <h1 id="toolPickerTitle">Welches Tool möchtest du benutzen?</h1>
-  <p class="picker-intro">Wähle einen der beiden Finder aus.</p>
+  <p class="picker-intro">Starte den Roblox Avatar Finder.</p>
   <div class="grid" id="toolPickerCards" aria-label="Tools auswählen"></div>
  </div>
 </div>
-<div id="usernameToolScreen" aria-labelledby="usernameToolTitle">
- <div class="username-window">
-  <header class="username-bar"><button class="username-back" id="usernameBack" aria-label="Zur Tool-Auswahl zurück">←</button><h2 id="usernameToolTitle">OSINT Toolkit</h2></header>
-  <nav class="osint-tabs" aria-label="OSINT-Lookups">
-   <button type="button" data-osint-path="/osint/username">Username</button><button type="button" data-osint-path="/osint/email">E-Mail</button><button type="button" data-osint-path="/osint/csint">CSINT / Domain</button>
-  </nav>
-  <main class="username-content">
-   <section id="usernamePanel" class="osint-panel">
-    <section class="username-hero"><div class="eyebrow">PUBLIC PROFILE SEARCH</div><h1>Username auf __USERNAME_SITE_COUNT__ Websites suchen</h1><p>Gib einen Nutzernamen ein. Der Finder prüft öffentliche Profilseiten und unterscheidet bestätigte, mögliche und nicht eindeutig prüfbare Treffer.</p>
-     <form class="username-search-form" id="usernameSearchForm"><input id="usernameQuery" name="username" maxlength="30" autocomplete="off" spellcheck="false" placeholder="Nutzernamen eingeben, z. B. builderman" aria-label="Nutzernamen"><button type="submit" id="usernameSearchButton">Suchen</button></form>
-    </section>
-    <div id="usernameSearchStatus" aria-live="polite"></div><section id="usernameSearchResults" aria-live="polite"></section>
-    <p class="username-note">Einige Plattformen blockieren automatische Prüfungen. Deshalb werden uneindeutige Antworten nicht als bestätigtes Konto ausgegeben. Es werden keine Logins oder Schutzmechanismen umgangen.</p>
-   </section>
-   <section id="emailPanel" class="osint-panel" hidden>
-    <section class="username-hero"><div class="eyebrow">EMAIL DOMAIN CHECK</div><h1>E-Mail-Adresse prüfen</h1><p>Prüft Format, Domain und öffentliche MX-Mailserver. Es wird nicht geprüft, ob ein Postfach existiert oder bei anderen Websites registriert ist.</p>
-     <form class="username-search-form" id="emailCheckForm"><input id="emailCheckInput" type="email" maxlength="254" autocomplete="off" placeholder="name@example.com" aria-label="E-Mail-Adresse"><button type="submit" id="emailCheckButton">Prüfen</button></form>
-    </section><div id="emailCheckStatus" aria-live="polite"></div><section id="emailCheckResults"></section>
-    <p class="username-note">Nur die Domain wird an einen öffentlichen DNS-over-HTTPS-Resolver gesendet. Die vollständige E-Mail-Adresse wird nicht gespeichert und nicht an Registrierungs- oder Datenleck-Datenbanken geschickt.</p>
-   </section>
-   <section id="csintPanel" class="osint-panel" hidden>
-    <section class="username-hero"><div class="eyebrow">CYBER SECURITY INTELLIGENCE</div><h1>Cyber-OSINT & Threat Intel</h1><p>Verknüpft passive DNS-/RDAP-Daten, Zertifikatstransparenz (CT) und öffentliche Shodan-InternetDB-Daten für öffentliche IPs. Kein Portscan oder aktives Testen.</p>
-     <form class="username-search-form" id="cyberCheckForm"><input id="cyberCheckInput" maxlength="253" autocomplete="off" spellcheck="false" placeholder="example.com oder öffentliche IP-Adresse" aria-label="Domain oder IP-Adresse"><button type="submit" id="cyberCheckButton">Nachschlagen</button></form>
-    </section><div id="cyberCheckStatus" aria-live="polite"></div><section id="cyberCheckResults"></section>
-    <p class="username-note">Die Quellen zeigen historische bzw. veröffentlichte Beobachtungen und beweisen keine aktuelle Erreichbarkeit oder Schwachstelle. Private IPs werden nicht an externe Quellen gesendet; es finden keine aktiven Scans statt.</p>
-   </section>
-  </main>
- </div>
-</div>
-
 <div class="dock" id="dock"></div>
 <div id="sheetBg"><div class="sheet" id="sheet"></div></div>
 <div id="toasts"></div>
@@ -1732,8 +1152,7 @@ const ICONS={
 const ic=(n,s=20)=>`<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[n]}"/></svg>`;
 
 const APP_TOOLS=[
- {id:'avatar',label:'Roblox Avatar Finder',icon:'user',color:'#b55bfa',desc:'Roblox-Profile nach Name oder ID suchen und Avatar, Items, Outfits und mehr ansehen.'},
- {id:'osint',label:'OSINT Toolkit',icon:'search',color:'#308cff',desc:'Username auf vielen Websites sowie E-Mail-Domain und öffentliche Domain-/IP-Daten prüfen.'}
+ {id:'avatar',label:'Roblox Avatar Finder',icon:'user',color:'#b55bfa',desc:'Roblox-Profile nach Name oder ID suchen und Avatar, Items, Outfits und mehr ansehen.'}
 ];
 const TABS=[
  {id:'start',label:'Startseite',icon:'home',color:'#308cff',desc:''},
@@ -2312,30 +1731,11 @@ const GM_TH='https://thumbnails.roblox.com/v1/games/icons?size=150x150&format=Pn
 
 function setBusy(v){$('#pill').classList.toggle('busy',v)}
 function focusSearch(){closeSheet();showWin();const q=$('#q');q.focus();q.select()}
-function showOsintPanel(path){
- const route=path==='/osint/email'?'/osint/email':path==='/osint/csint'?'/osint/csint':'/osint/username';
- $$('.osint-panel').forEach(panel=>panel.hidden=panel.id!==({ '/osint/username':'usernamePanel','/osint/email':'emailPanel','/osint/csint':'csintPanel'}[route]));
- $$('.osint-tabs [data-osint-path]').forEach(button=>button.classList.toggle('active',button.dataset.osintPath===route));
- if(route==='/osint/email')setTimeout(()=>$('#emailCheckInput').focus(),60);
- if(route==='/osint/csint')setTimeout(()=>$('#cyberCheckInput').focus(),60);
-}
 function applyPageRoute(){
- let path=location.pathname.replace(/\/$/,'')||'/';
- if(path==='/username-finder')path='/osint/username';
- if(path==='/osint')path='/osint/username';
- if(path==='/email-lookup')path='/osint/email';
- if(path==='/cyber-lookup')path='/osint/csint';
- if(path==='/'||path==='/index.html'||path==='/test.html'){
-  $('#usernameToolScreen').classList.remove('show');$('#toolPickerGate').classList.remove('dismissed');return;
- }
- $('#toolPickerGate').classList.add('dismissed');
- if(path==='/avatar-finder'||path==='/avatar'){
-  $('#usernameToolScreen').classList.remove('show');showWin();showTab('start');return;
- }
- if(path.startsWith('/osint/')){
-  $('#usernameToolScreen').classList.add('show');showOsintPanel(path);return;
- }
- $('#usernameToolScreen').classList.remove('show');$('#toolPickerGate').classList.remove('dismissed');
+ const path=location.pathname.replace(/\/$/,'')||'/';
+ const picker=['/','/index.html','/test.html'].includes(path);
+ $('#toolPickerGate').classList.toggle('dismissed',!picker);
+ if(!picker){showWin();showTab('start')}
 }
 function routeTo(path){if(location.pathname!==path)history.pushState({},'',path);applyPageRoute()}
 addEventListener('popstate',applyPageRoute);
@@ -2457,64 +1857,6 @@ function exportProfile(){if(!data.user)return;const payload={user:data.user,user
 function exportItemsCsv(){const rows=[['id','name','type'],...(data.avatar?.assets||[]).map(x=>[x.id,x.name||'',x.assetType?.name||''])];const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');downloadBlob(`roblox-items-${data.userId||'avatar'}.csv`,csv,'text/csv;charset=utf-8');notify('CSV exported','Avatar items downloaded.')}
 async function shareProfile(){if(!data.user)return;const url=`https://www.roblox.com/users/${data.userId}/profile`;if(navigator.share){try{await navigator.share({title:`${data.user.displayName||data.user.name} on Roblox`,url})}catch(e){}}else{await copyText(url)}}
 $('#recClear').onclick=clearRecent;
-function usernameStatusLabel(status){return status==='found'?'Profil bestätigt':status==='possible'?'Möglicher Treffer':status==='not_found'?'Kein Profil gefunden':'Nicht eindeutig geprüft'}
-function usernameResultCard(row){
- const label=usernameStatusLabel(row.status);
- return `<article class="card username-result-card"><span class="username-result-icon">${ic('ext',17)}</span><div class="username-result-copy"><b>${esc(row.site)}</b><span>${label}</span></div><a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">Profil öffnen</a></article>`;
-}
-function renderUsernameResults(payload){
- const rows=payload.results||[],found=rows.filter(x=>x.status==='found'),possible=rows.filter(x=>x.status==='possible'),notFound=rows.filter(x=>x.status==='not_found'),unknown=rows.filter(x=>x.status==='unknown');
- $('#usernameSearchStatus').textContent=`Prüfung für „${payload.username}“ abgeschlossen · ${found.length} bestätigt · ${possible.length} möglich · ${unknown.length} nicht eindeutig`;
- const section=(title,list)=>list.length?`<h2 style="margin:18px 0 10px;font-size:16px">${title} (${list.length})</h2><div class="username-results-grid">${list.map(usernameResultCard).join('')}</div>`:'';
- const all=[...notFound,...unknown];
- $('#usernameSearchResults').innerHTML=(found.length||possible.length?section('Bestätigte Profile',found)+section('Mögliche Profile',possible):'<div class="state">Keine bestätigten oder möglichen Profile gefunden.</div>')+
-  `<details class="username-details"><summary>Alle ${rows.length} geprüften Websites anzeigen</summary><div class="username-results-grid">${all.map(usernameResultCard).join('')}</div></details>`;
-}
-async function runUsernameSearch(){
- const name=$('#usernameQuery').value.trim().replace(/^@/,'');
- if(!/^[A-Za-z0-9_.-]{1,30}$/.test(name)){$('#usernameSearchStatus').textContent='Bitte gib einen gültigen Nutzernamen ein (1–30 Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich).';return}
- const button=$('#usernameSearchButton');button.disabled=true;button.textContent='Prüfe …';
- $('#usernameSearchStatus').textContent=`Prüfe „${name}“ auf __USERNAME_SITE_COUNT__ öffentlichen Profilseiten. Je nach Antwortzeiten kann das etwas dauern …`;
- $('#usernameSearchResults').innerHTML='';
- try{const response=await fetch('/x/username-search?name='+encodeURIComponent(name));const payload=await response.json();if(!response.ok)throw new Error(payload.error||'Suche fehlgeschlagen');renderUsernameResults(payload)}
- catch(e){$('#usernameSearchStatus').textContent=e.message||'Die Websites konnten gerade nicht geprüft werden.'}
- finally{button.disabled=false;button.textContent='Suchen'}
-}
-$('#usernameSearchForm').addEventListener('submit',e=>{e.preventDefault();runUsernameSearch()});
-async function runEmailCheck(){
- const value=$('#emailCheckInput').value.trim(),button=$('#emailCheckButton');button.disabled=true;button.textContent='Prüfe …';
- $('#emailCheckStatus').textContent='Prüfe Format und Mailserver-Domain …';$('#emailCheckResults').innerHTML='';
- try{
-  const response=await fetch('/x/email-check?email='+encodeURIComponent(value));const result=await response.json();if(!response.ok)throw new Error(result.error||'Prüfung fehlgeschlagen');
-  const mx=result.mxStatus==='present'?'MX-Mailserver gefunden':result.mxStatus==='missing'?'Kein MX-Mailserver gefunden':'MX-Status nicht eindeutig';
-  $('#emailCheckStatus').textContent=`Domain ${result.domain}: ${mx}.`;
-  const rows=[['Domain',result.domain],['MX-Status',mx],['MX-Einträge',(result.mxRecords||[]).join(', ')||'Keine bestätigt'],['SPF', (result.spfRecords||[]).join(' · ')||'Kein SPF-Eintrag gefunden'],['DMARC', (result.dmarcRecords||[]).join(' · ')||'Kein DMARC-Eintrag gefunden'],['Wegwerf-Maildomain',result.disposableDomain?'Treffer in lokaler Liste':'Nicht in der lokalen Liste erkannt']];
-  $('#emailCheckResults').innerHTML=`<div class="lookup-data">${rows.map(([k,v])=>`<div class="card"><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('')}</div>`;
- }catch(error){$('#emailCheckStatus').textContent=error.message||'Die Prüfung ist fehlgeschlagen.'}
- finally{button.disabled=false;button.textContent='Prüfen'}
-}
-$('#emailCheckForm').addEventListener('submit',e=>{e.preventDefault();runEmailCheck()});
-async function runCyberCheck(){
- const target=$('#cyberCheckInput').value.trim(),button=$('#cyberCheckButton');button.disabled=true;button.textContent='Lade …';
- $('#cyberCheckStatus').textContent='Lade öffentliche DNS- und RDAP-Daten …';$('#cyberCheckResults').innerHTML='';
- try{
-  const response=await fetch('/x/cyber-check?target='+encodeURIComponent(target));const result=await response.json();if(!response.ok)throw new Error(result.error||'Nachschlagen fehlgeschlagen');
-  $('#cyberCheckStatus').textContent=`Öffentliche Daten für ${result.target} (${result.kind})`;
-  const rows=[];if(result.rdap)Object.entries(result.rdap).forEach(([k,v])=>rows.push([`RDAP · ${k}`,Array.isArray(v)?v.join(', '):typeof v==='object'?JSON.stringify(v):String(v)]));
-  Object.entries(result.dns||{}).forEach(([k,v])=>rows.push([`DNS · ${k}`,v.join(', ')]));
-  if(result.certificateNames?.length)rows.push(['Certificate Transparency · bekannte Namen',result.certificateNames.join(', ')]);
-  if(result.kind==='domain')rows.push(['Certificate Transparency',result.certificateNames?.length?`${result.certificateNames.length} unterschiedliche Namen aus Zertifikaten`:'Keine Namen erhalten; das ist kein Beweis, dass keine Zertifikate existieren.']);
-  if(result.threatIntel)Object.entries(result.threatIntel).forEach(([k,v])=>rows.push([`Shodan InternetDB · ${k}`,Array.isArray(v)?v.join(', '):String(v)]));
-  else if(result.kind==='ip')rows.push(['Shodan InternetDB','Keine öffentlichen Datensätze gefunden oder Quelle nicht verfügbar.']);
-  rows.push(['Arbeitsweise',result.scope||'Nur passive, öffentlich verfügbare Daten.']);
-  if(!rows.length)rows.push(['Ergebnis','Keine öffentlichen RDAP- oder DNS-Daten erhalten.']);
-  const links=Object.entries(result.sources||{}).map(([name,url])=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)} ↗</a>`).join(' · ');
-  $('#cyberCheckResults').innerHTML=`<div class="lookup-data">${rows.map(([k,v])=>`<div class="card"><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('')}</div><p class="username-note">Quellen: ${links||'öffentliche Datenquellen'} · Historische Threat-Intel-/Zertifikatsdaten sind kein Nachweis aktueller Erreichbarkeit.</p>`;
- }catch(error){$('#cyberCheckStatus').textContent=error.message||'Die Abfrage ist fehlgeschlagen.'}
- finally{button.disabled=false;button.textContent='Nachschlagen'}
-}
-$('#cyberCheckForm').addEventListener('submit',e=>{e.preventDefault();runCyberCheck()});
-
 /* ---------- Events ---------- */
 document.addEventListener('click',e=>{
  const mb=e.target.closest('.mb');
@@ -2541,11 +1883,8 @@ document.addEventListener('click',e=>{
  const q=e.target.closest('[data-q]');if(q){showWin();search(q.dataset.q);return}
  const launch=e.target.closest('[data-launch-tool]');if(launch){
   const id=launch.dataset.launchTool;
-  if(id==='osint'){routeTo('/osint/username');setTimeout(()=>$('#usernameQuery').focus(),100);return}
   routeTo('/avatar-finder');return;
  }
- const osintRoute=e.target.closest('[data-osint-path]');if(osintRoute){routeTo(osintRoute.dataset.osintPath);return}
- const usernameBack=e.target.closest('#usernameBack');if(usernameBack){routeTo('/');return}
  const tb=e.target.closest('[data-tab]');if(tb){
   $('#toolPickerGate').classList.add('dismissed');
   showWin();const id=tb.dataset.tab;
@@ -2604,7 +1943,6 @@ if(location.protocol==='file:')setTimeout(()=>showAlert("So geht's nicht",'Bitte
 </body>
 </html>
 """
-PAGE = PAGE.replace("__USERNAME_SITE_COUNT__", str(USERNAME_SITE_COUNT))
 
 
 # ---------------------------------------------------------------- App-Fenster
@@ -2644,7 +1982,7 @@ def open_app(url, srv):
 
 # ---------------------------------------------------------------- Start
 def main():
-    parser = argparse.ArgumentParser(description="Run the FIELDKIT Roblox Avatar Finder and OSINT Toolkit.")
+    parser = argparse.ArgumentParser(description="Run the FIELDKIT Roblox Avatar Finder.")
     parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: localhost)")
     parser.add_argument("--port", type=int, default=PORT, help="Port (default: 8765)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open a browser automatically")
