@@ -116,6 +116,8 @@ class AvatarFinderTests(unittest.TestCase):
             self.assertIn("webview.create_window", source)
             self.assertIn("private_mode=False", source)
             self.assertIn("MAX_OUTFITS_PER_USER = 200", source)
+            self.assertIn("function openProfileCardEditor()", source)
+            self.assertIn("maxCache:120", source)
             self.assertIn('"paginationToken": token', source)
             self.assertIn("Return the outfit list immediately", source)
             self.assertIn("FIELDKIT/icons/fieldkit.ico", archive.namelist())
@@ -128,6 +130,17 @@ class AvatarFinderTests(unittest.TestCase):
         self.assertIn("Bitte FIELDKIT schliessen", bat)
         self.assertIn("FIELDKIT[-_ ]", bat)
 
+
+    def test_profile_card_editor_and_low_memory_controls_are_available(self):
+        page = tool_hub.PAGE
+        for marker in (
+            'data-action="make-profile-card"', 'function openProfileCardEditor()',
+            'function drawProfileCard()', 'canvas.toBlob', 'data-card-file="background"',
+            'maxCache:120', 'content-visibility:auto', 'Bilder bleiben lokal auf deinem Gerät',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, page)
+        self.assertIn("Roblox-Avatar / Hintergrund zurücksetzen", page)
 
     def test_avatar_design_and_preferences_remain_in_page(self):
         page = tool_hub.PAGE

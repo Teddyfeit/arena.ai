@@ -10,7 +10,7 @@ Requirements: Windows 10/11, Python 3.10+, and an internet connection. The singl
 
 Alternatively, download the complete project folder (not only the raw `tool_hub.py` file), then double-click `build_windows.bat` and launch `dist/FIELDKIT.exe`.
 
-The build script installs `pywebview` and PyInstaller, then packages the app as a single executable. The outfit view loads up to 200 entries using Roblox's cursor-paginated V2 endpoint and loads thumbnails in the background so the list appears sooner. The executable keeps cache and local app data under `%LOCALAPPDATA%\\FIELDKIT`.
+The build script installs `pywebview` and PyInstaller, then packages the app as a single executable. The outfit view loads up to 200 entries using Roblox's cursor-paginated V2 endpoint and loads thumbnails in the background so the list appears sooner. Profile cards can be generated from account stats, edited (including image, theme, and text), and saved as PNG. A bounded request cache and lazy collection rendering help keep memory use lower. The executable keeps cache and local app data under `%LOCALAPPDATA%\\FIELDKIT`.
 
 ## Run from source
 

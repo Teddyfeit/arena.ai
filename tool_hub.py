@@ -1104,6 +1104,34 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 #toolPickerCards .launch-card{width:100%;min-height:130px;padding:17px;text-align:left;color:var(--txt);font:inherit;cursor:pointer;appearance:none;-webkit-appearance:none}
 #toolPickerCards .launch-card:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 @media(max-width:520px){#toolPickerGate{padding:12px}#toolPickerGate .picker-panel{padding:20px 16px;border-radius:20px}#toolPickerCards{grid-template-columns:1fr;gap:8px}#toolPickerCards .launch-card{min-height:120px;padding:12px}}
+/* Low-overhead large collections: retain the card look without a GPU blur layer per tile. */
+.collection-grid>.card{content-visibility:auto;contain-intrinsic-size:280px 330px;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important}
+.collection-grid>.card::after{display:none}
+.profile-actions .card-studio-trigger{background:linear-gradient(115deg,#8c5cff,#ec5caa);border:0;color:#fff;box-shadow:0 7px 20px rgba(146,83,255,.28)}
+.sheet.studio-sheet{width:min(1080px,calc(100vw - 24px));max-height:min(92dvh,940px)}
+.card-studio-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(285px,.85fr);gap:16px;align-items:start}
+.card-studio-preview{min-width:0;padding:10px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(145deg,rgba(255,255,255,.08),rgba(255,255,255,.025));box-shadow:inset 0 1px 0 var(--rim)}
+#profileCardCanvas{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:14px;background:#131425;box-shadow:0 16px 40px rgba(0,0,0,.24)}
+.card-studio-preview small{display:block;margin:9px 2px 1px;color:var(--sub);font-size:11px}
+.card-studio-controls{display:grid;gap:10px;max-height:68vh;overflow:auto;padding:2px 3px 4px}
+.card-studio-controls>label,.card-studio-stat-edit label{display:grid;gap:5px;color:var(--sub);font-size:11px;font-weight:650}
+.card-studio-controls input:not([type=checkbox]):not([type=file]),.card-studio-controls textarea,.card-studio-controls select,.card-studio-stat-edit input{width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:11px;background:var(--glass2);color:var(--txt);font:inherit;font-size:12px;font-weight:500;line-height:1.4;outline:none}
+.card-studio-controls textarea{min-height:64px;resize:vertical}
+.card-studio-controls input:focus,.card-studio-controls textarea:focus,.card-studio-controls select:focus,.card-studio-stat-edit input:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+.card-studio-inline{display:grid;grid-template-columns:1fr 100px;gap:9px;align-items:end}
+.card-studio-inline .color-input{height:38px;padding:3px!important;cursor:pointer}
+.card-studio-stat-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.035)}
+.card-studio-stat-edit legend{grid-column:1/-1;color:var(--sub);font-size:10px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.card-studio-toggles{display:flex;flex-wrap:wrap;gap:8px}
+.card-studio-toggles label{display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;color:var(--sub);font-size:11px;cursor:pointer}
+.card-studio-toggles input{accent-color:var(--acc)}
+.card-studio-files{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card-studio-files label{display:flex;justify-content:center;align-items:center;gap:7px;min-height:36px;padding:7px;border:1px dashed var(--line);border-radius:11px;color:var(--sub);font-size:10px;font-weight:700;cursor:pointer;text-align:center}
+.card-studio-files label:hover{border-color:var(--acc);color:var(--txt)}
+.card-studio-files input{display:none}
+.card-studio-footer{display:flex;gap:8px;justify-content:flex-end;padding-top:4px}
+.card-studio-footer .btn{height:38px}
+@media(max-width:760px){.card-studio-layout{grid-template-columns:1fr}.card-studio-controls{max-height:none;overflow:visible}.sheet.studio-sheet{width:calc(100vw - 12px);max-height:94dvh;border-radius:20px}.card-studio-stat-edit{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -1200,6 +1228,7 @@ const ICONS={
  star:'M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.8 6.75 19.6l1-5.8L3.5 9.7l5.9-.9L12 3.5z',
  share:'M12 16V4M7 9l5-5 5 5M5 14v5h14v-5',
  download:'M12 3v12M7 10l5 5 5-5M5 19h14',
+ image:'M4 4h16v16H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
  refresh:'M20 7v5h-5M4 17v-5h5M5.5 9A7 7 0 0118 6l2 2M6 16l-2 2 2 2M4 18a7 7 0 0012.5-3',
  grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
  list:'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'
@@ -1264,6 +1293,7 @@ let searchToken=0;
 function newExtra(){return{friends:undefined,followers:undefined,following:undefined,history:undefined,presence:undefined,groups:undefined,games:undefined}}
 function newData(){return{userId:null,user:null,avatar:undefined,outfits:undefined,outfitsErr:null,retryOutfits:null,outfitThumbs:{},assetThumbs:{},gameThumbs:{},groupThumbs:{},assetMeta:{},extra:newExtra(),currentThumb:null,raw:{}}}
 let data=newData();
+let profileCardState=null,profileCardAvatarImage=null,profileCardBackgroundImage=null,profileCardRobloxAvatar=null;
 function readFavorites(){try{const x=JSON.parse(localStorage.getItem('af-favorites')||'[]');return Array.isArray(x)?x:[]}catch(e){return[]}}
 let favorites=readFavorites();
 function saveFavorites(){try{localStorage.setItem('af-favorites',JSON.stringify(favorites))}catch(e){}renderFavorites();updateFavoriteButton();updBadges()}
@@ -1435,15 +1465,20 @@ async function fetchRawOrig(url){
  if(!r.ok){const e=new Error('Roblox meldet Fehler '+r.status+' (evtl. Rate Limit) – gleich nochmal versuchen.');e.status=r.status;throw e}
  return r.json();
 }
-const RL={max:8,gap:50,ttl:5*60*1000};
+const RL={max:8,gap:50,ttl:5*60*1000,maxCache:120};
 let active=0;const queue=[];
+function rememberRequest(url,entry){
+ rlCache.delete(url);rlCache.set(url,entry);
+ while(rlCache.size>RL.maxCache)rlCache.delete(rlCache.keys().next().value);
+}
 function pump(){while(active<RL.max&&queue.length){const j=queue.shift();active++;j.run().then(j.res,j.rej).finally(()=>setTimeout(()=>{active--;pump()},RL.gap))}}
 function enqueue(fn,prio){return new Promise((res,rej)=>{const j={run:fn,res,rej};if(prio)queue.unshift(j);else queue.push(j);pump()})}
 function fetchRaw(url,fresh,prio){
  const c=rlCache.get(url);
- if(!fresh&&c&&Date.now()-c.t<RL.ttl)return c.p;
+ if(!fresh&&c&&Date.now()-c.t<RL.ttl){rememberRequest(url,c);return c.p}
+ if(c)rlCache.delete(url);
  const p=enqueue(()=>fetchRawOrig(url),prio);
- rlCache.set(url,{t:Date.now(),p});
+ rememberRequest(url,{t:Date.now(),p});
  p.catch(()=>{const x=rlCache.get(url);if(x&&x.p===p)rlCache.delete(url)});
  return p;
 }
@@ -1517,6 +1552,7 @@ function renderProfile(){
    <div class="profile-actions">
     <a class="btn pri" target="_blank" rel="noopener" href="https://www.roblox.com/users/${esc(id)}/profile">${ic('ext',15)} View on Roblox</a>
     <button class="btn favorite-toggle" id="favoriteToggle" data-fav-current="1"></button>
+    <button class="btn card-studio-trigger" data-action="make-profile-card">${ic('image',14)} Profilbild gestalten</button>
     <div class="profile-tool-row">
      <button class="tool-btn" data-action="share-profile" title="Copy profile link" aria-label="Copy profile link">${ic('share',14)}</button>
      <button class="tool-btn" data-action="export-profile" title="Download profile JSON" aria-label="Download profile JSON">${ic('download',14)}</button>
@@ -1553,6 +1589,140 @@ function renderProfile(){
  </div>`;
  setProfImg();updateFavoriteButton();updExtra();renderOverviewSections();
 }
+const PROFILE_CARD_THEMES={
+ aurora:{a:'#11122b',b:'#483677',c:'#a84782'},
+ ocean:{a:'#071d32',b:'#075b70',c:'#36b4b4'},
+ ember:{a:'#261329',b:'#812f50',c:'#ed8b43'},
+ forest:{a:'#0d2829',b:'#17635c',c:'#8bc77a'},
+ mono:{a:'#101217',b:'#343a48',c:'#727d93'}
+};
+function cardStatText(value){
+ if(value===undefined||value===null)return '—';
+ if(typeof value==='number')return value.toLocaleString('en-US');
+ return String(value);
+}
+function profileCardDefaults(){
+ const u=data.user,E=data.extra||{},joined=u.created?new Date(u.created).getFullYear():'Roblox';
+ const outfits=Array.isArray(data.outfits)?data.outfits.length:null;
+ const items=data.avatar&&Array.isArray(data.avatar.assets)?data.avatar.assets.length:null;
+ return {userId:String(data.userId),brand:'FIELDKIT',category:'PLAYER CARD  /  ROBLOX',accountLabel:'ROBLOX ACCOUNT',accountId:'ID  '+String(data.userId),
+  name:u.displayName||u.name,handle:'@'+u.name,headline:'A Roblox story, one avatar at a time.',bio:String(u.description||'A snapshot of this Roblox profile.').slice(0,220),
+  footer:'ROBLOX PLAYER  ·  JOINED '+joined,theme:'aurora',accent:'#b99cff',showAvatar:true,showStats:true,
+  stats:[{label:'FOLLOWERS',value:cardStatText(E.followers)},{label:'FRIENDS',value:cardStatText(E.friends)},
+   {label:'OUTFITS',value:cardStatText(outfits)},{label:'AVATAR ITEMS',value:cardStatText(items)}]};
+}
+function openProfileCardEditor(){
+ if(!data.user)return;
+ closeSheet();profileCardState=profileCardDefaults();
+ $('#sheet').classList.add('studio-sheet');
+ const s=profileCardState;
+ $('#sheet').innerHTML=`<div class="sh-head"><div class="sh-img" style="display:grid;place-items:center;color:#b99cff">${ic('image',27)}</div><div class="sh-t"><h3>Profilbild-Studio</h3><div class="sub">Karte live anpassen und als PNG speichern</div></div><button class="iconbtn" data-close="1" title="Schließen">${ic('x',18)}</button></div>
+ <div class="sh-body"><div class="card-studio-layout">
+  <div class="card-studio-preview"><canvas id="profileCardCanvas" width="1200" height="675" aria-label="Live-Vorschau der Profilkarte"></canvas><small>Vorschau · 1200 × 675 · Bilder bleiben lokal auf deinem Gerät</small></div>
+  <div class="card-studio-controls">
+   <label>Marke / Logozeile<input maxlength="24" data-card-field="brand" value="${esc(s.brand)}"></label>
+   <label>Kleine Kopfzeile<input maxlength="40" data-card-field="category" value="${esc(s.category)}"></label>
+   <label>Anzeigename<input maxlength="48" data-card-field="name" value="${esc(s.name)}"></label>
+   <label>Benutzername / Zeile<input maxlength="64" data-card-field="handle" value="${esc(s.handle)}"></label>
+   <label>Überschrift<input maxlength="72" data-card-field="headline" value="${esc(s.headline)}"></label>
+   <label>Beschreibung<textarea maxlength="220" data-card-field="bio">${esc(s.bio)}</textarea></label>
+   <label>Fußzeile<input maxlength="72" data-card-field="footer" value="${esc(s.footer)}"></label>
+   <div class="card-studio-inline"><label>Avatar-Feldtitel<input maxlength="32" data-card-field="accountLabel" value="${esc(s.accountLabel)}"></label><label>Avatar-Text<input maxlength="28" data-card-field="accountId" value="${esc(s.accountId)}"></label></div>
+   <fieldset class="card-studio-stat-edit"><legend>Statistiken – Text und Werte anpassen</legend>${s.stats.map((stat,i)=>`<label>Label ${i+1}<input maxlength="18" data-card-stat-label="${i}" value="${esc(stat.label)}"></label><label>Wert ${i+1}<input maxlength="14" data-card-stat-value="${i}" value="${esc(stat.value)}"></label>`).join('')}</fieldset>
+   <div class="card-studio-inline"><label>Design<select data-card-field="theme"><option value="aurora">Aurora</option><option value="ocean">Ocean</option><option value="ember">Ember</option><option value="forest">Forest</option><option value="mono">Midnight</option></select></label><label>Akzent<input class="color-input" type="color" data-card-field="accent" value="${esc(s.accent)}"></label></div>
+   <div class="card-studio-toggles"><label><input type="checkbox" data-card-field="showAvatar" checked> Avatar zeigen</label><label><input type="checkbox" data-card-field="showStats" checked> Statistiken zeigen</label></div>
+   <div class="card-studio-files"><label>${ic('image',13)} Avatarbild wählen<input type="file" accept="image/*" data-card-file="avatar"></label><label>${ic('image',13)} Hintergrund wählen<input type="file" accept="image/*" data-card-file="background"></label><button class="tool-btn" style="grid-column:1/-1;width:100%;font-size:10px" data-action="reset-card-images">Roblox-Avatar / Hintergrund zurücksetzen</button></div>
+   <div class="card-studio-footer"><button class="btn" data-action="reset-profile-card">Zurücksetzen</button><button class="btn pri" data-action="download-profile-card">${ic('download',14)} PNG speichern</button></div>
+  </div>
+ </div></div>`;
+ $('[data-card-field="theme"]').value=s.theme;
+ profileCardAvatarImage=null;profileCardBackgroundImage=null;profileCardRobloxAvatar=null;
+ if(data.currentThumb)loadCardRobloxAvatar(data.currentThumb);
+ drawProfileCard();
+}
+function loadCardRobloxAvatar(url){
+ if(!url||!profileCardState)return;
+ const owner=profileCardState.userId,img=new Image();img.crossOrigin='anonymous';
+ img.onload=()=>{if(profileCardState&&profileCardState.userId===owner){profileCardRobloxAvatar=img;drawProfileCard()}else img.src=''};
+ img.onerror=()=>{profileCardRobloxAvatar=null;drawProfileCard()};
+ img.src=url;
+}
+function drawCardRoundRect(ctx,x,y,w,h,r){
+ const rr=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+rr,y);ctx.arcTo(x+w,y,x+w,y+h,rr);ctx.arcTo(x+w,y+h,x,y+h,rr);ctx.arcTo(x,y+h,x,y,rr);ctx.arcTo(x,y,x+w,y,rr);ctx.closePath();
+}
+function drawCardWrapped(ctx,text,x,y,maxWidth,lineHeight,maxLines){
+ const words=String(text||'').split(/\s+/).filter(Boolean);let line='',lines=[];
+ for(const word of words){const test=line?line+' '+word:word;if(line&&ctx.measureText(test).width>maxWidth){lines.push(line);line=word}else line=test}
+ if(line)lines.push(line);lines=lines.slice(0,maxLines);
+ if(lines.length===maxLines&&words.length>0){let last=lines[lines.length-1];while(last&&ctx.measureText(last+'…').width>maxWidth)last=last.slice(0,-1);lines[lines.length-1]=last+'…'}
+ lines.forEach((ln,i)=>ctx.fillText(ln,x,y+i*lineHeight));return lines.length;
+}
+function drawProfileCard(){
+ const canvas=$('#profileCardCanvas'),s=profileCardState;if(!canvas||!s)return;
+ const ctx=canvas.getContext('2d');if(!ctx)return;const W=canvas.width,H=canvas.height;
+ const theme=PROFILE_CARD_THEMES[s.theme]||PROFILE_CARD_THEMES.aurora,accent=s.accent||'#b99cff';
+ ctx.clearRect(0,0,W,H);drawCardRoundRect(ctx,0,0,W,H,38);ctx.save();ctx.clip();
+ const bg=ctx.createLinearGradient(0,0,W,H);bg.addColorStop(0,theme.a);bg.addColorStop(.55,theme.b);bg.addColorStop(1,theme.c);ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ if(profileCardBackgroundImage){try{const im=profileCardBackgroundImage,scale=Math.max(W/im.width,H/im.height),iw=im.width*scale,ih=im.height*scale;ctx.globalAlpha=.36;ctx.drawImage(im,(W-iw)/2,(H-ih)/2,iw,ih);ctx.globalAlpha=1}catch(e){ctx.globalAlpha=1}}
+ const glow=ctx.createRadialGradient(970,90,10,970,90,520);glow.addColorStop(0,accent+'88');glow.addColorStop(1,'transparent');ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='rgba(7,9,22,.42)';ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='rgba(255,255,255,.055)';ctx.lineWidth=1;for(let x=0;x<W;x+=34){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=34){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ ctx.fillStyle=accent;ctx.globalAlpha=.9;ctx.beginPath();ctx.arc(75,64,5,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ ctx.fillStyle='rgba(255,255,255,.76)';ctx.font='800 17px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.brand||''),94,70);
+ ctx.fillStyle='rgba(255,255,255,.38)';ctx.font='700 12px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.category||''),218,70);
+ ctx.strokeStyle='rgba(255,255,255,.16)';ctx.beginPath();ctx.moveTo(72,94);ctx.lineTo(W-72,94);ctx.stroke();
+ const leftW=s.showAvatar?690:W-145;
+ ctx.fillStyle=accent;ctx.font='800 15px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.headline||'').toUpperCase(),74,145);
+ let titleSize=58;ctx.font=`800 ${titleSize}px "Segoe UI",Arial,sans-serif`;const title=String(s.name||'Roblox Player');while(titleSize>34&&ctx.measureText(title).width>leftW) {titleSize-=2;ctx.font=`800 ${titleSize}px "Segoe UI",Arial,sans-serif`}
+ ctx.fillStyle='#fff';ctx.fillText(title,72,218, leftW);
+ ctx.fillStyle='rgba(255,255,255,.68)';ctx.font='600 22px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.handle||''),76,258,leftW);
+ ctx.fillStyle=accent;ctx.fillRect(76,282,48,4);
+ ctx.fillStyle='rgba(255,255,255,.82)';ctx.font='400 18px "Segoe UI",Arial,sans-serif';drawCardWrapped(ctx,s.bio,76,323,leftW-22,26,4);
+ if(s.showStats){
+  const stats=s.stats||[],x0=72,y=493,gap=12,w=143,h=94;
+  stats.slice(0,4).forEach((st,i)=>{const x=x0+i*(w+gap);drawCardRoundRect(ctx,x,y,w,h,17);ctx.fillStyle='rgba(255,255,255,.09)';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.13)';ctx.stroke();ctx.fillStyle='rgba(255,255,255,.62)';ctx.font='700 11px "Segoe UI",Arial,sans-serif';ctx.fillText(String(st.label||'STAT').toUpperCase().slice(0,17),x+13,y+28,w-24);ctx.fillStyle='#fff';ctx.font='800 26px "Segoe UI",Arial,sans-serif';let val=String(st.value||'—');while(ctx.measureText(val).width>w-24&&ctx.font.includes('26px'))ctx.font='800 21px "Segoe UI",Arial,sans-serif';ctx.fillText(val,x+13,y+67,w-24)});
+ }
+ if(s.showAvatar){
+  const x=835,y=122,w=292,h=435;drawCardRoundRect(ctx,x,y,w,h,31);ctx.fillStyle='rgba(9,12,29,.44)';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.22)';ctx.lineWidth=2;ctx.stroke();
+  const ix=x+20,iy=y+20,iw=w-40,ih=292;drawCardRoundRect(ctx,ix,iy,iw,ih,25);ctx.save();ctx.clip();
+  const avatar=profileCardAvatarImage||profileCardRobloxAvatar;
+  if(avatar){try{const scale=Math.max(iw/avatar.width,ih/avatar.height),aw=avatar.width*scale,ah=avatar.height*scale;ctx.drawImage(avatar,ix+(iw-aw)/2,iy+(ih-ah)/2,aw,ah)}catch(e){ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(ix,iy,iw,ih)}}
+  else{const av=ctx.createLinearGradient(ix,iy,ix+iw,iy+ih);av.addColorStop(0,accent);av.addColorStop(1,theme.c);ctx.fillStyle=av;ctx.fillRect(ix,iy,iw,ih);ctx.fillStyle='#fff';ctx.font='800 100px "Segoe UI",Arial,sans-serif';ctx.textAlign='center';ctx.fillText((String(s.name||'R').trim()[0]||'R').toUpperCase(),ix+iw/2,iy+ih/2+34);ctx.textAlign='left'}
+  ctx.restore();ctx.strokeStyle=accent;ctx.lineWidth=3;drawCardRoundRect(ctx,ix,iy,iw,ih,25);ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font='800 16px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.accountLabel||''),x+22,y+345);
+  ctx.fillStyle='rgba(255,255,255,.58)';ctx.font='500 13px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.accountId||''),x+22,y+375);
+  ctx.fillStyle=accent;ctx.beginPath();ctx.arc(x+w-28,y+h-30,5,0,Math.PI*2);ctx.fill();
+ }
+ ctx.fillStyle='rgba(255,255,255,.56)';ctx.font='700 12px "Segoe UI",Arial,sans-serif';ctx.fillText(String(s.footer||'').toUpperCase(),74,637,700);
+ ctx.restore();ctx.strokeStyle='rgba(255,255,255,.32)';ctx.lineWidth=2;drawCardRoundRect(ctx,1,1,W-2,H-2,38);ctx.stroke();
+}
+async function loadProfileCardFile(file,kind){
+ if(!file||!profileCardState)return;
+ if(file.size>12*1024*1024){notify('Bild ist zu groß','Bitte ein Bild unter 12 MB auswählen.');return}
+ const editor=profileCardState;
+ try{
+  let bitmap=await createImageBitmap(file),max=kind==='background'?1800:1000;
+  if(Math.max(bitmap.width,bitmap.height)>max){const scale=max/Math.max(bitmap.width,bitmap.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();bitmap=await createImageBitmap(c);c.width=1;c.height=1}
+  if(profileCardState!==editor){bitmap.close();return}
+  if(kind==='avatar'){profileCardAvatarImage?.close?.();profileCardAvatarImage=bitmap}
+  else{profileCardBackgroundImage?.close?.();profileCardBackgroundImage=bitmap}
+  drawProfileCard();
+ }catch(e){if(profileCardState===editor)notify('Bild konnte nicht geladen werden','Bitte ein anderes Bildformat versuchen.')}
+}
+function resetProfileCardImages(){
+ profileCardAvatarImage?.close?.();profileCardBackgroundImage?.close?.();profileCardAvatarImage=null;profileCardBackgroundImage=null;profileCardRobloxAvatar=null;
+ if(data.currentThumb)loadCardRobloxAvatar(data.currentThumb);drawProfileCard();
+}
+function downloadProfileCard(){
+ const canvas=$('#profileCardCanvas');if(!canvas)return;
+ try{canvas.toBlob(blob=>{if(!blob){notify('Export fehlgeschlagen','Das Bild konnte nicht erstellt werden.');return}const url=URL.createObjectURL(blob),a=document.createElement('a'),name=String(data.user&&data.user.name||'roblox-profile').replace(/[^A-Za-z0-9_-]+/g,'-');a.href=url;a.download=`${name}-profile-card.png`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Profilkarte gespeichert','PNG-Datei wurde heruntergeladen.')},'image/png')}
+ catch(e){notify('Bild kann nicht exportiert werden','Das Profilbild erlaubt keinen Canvas-Export. Bitte ein eigenes Avatarbild hochladen.')}
+}
+function closeProfileCardResources(){
+ profileCardAvatarImage?.close?.();profileCardBackgroundImage?.close?.();profileCardAvatarImage=null;profileCardBackgroundImage=null;
+ if(profileCardRobloxAvatar)profileCardRobloxAvatar.src='';profileCardRobloxAvatar=null;profileCardState=null;
+ const canvas=$('#profileCardCanvas');if(canvas){canvas.width=1;canvas.height=1}
+}
 function updateFavoriteButton(){
  const b=$('#favoriteToggle');if(!b||!data.user)return;
  const saved=isFavorite(data.userId);b.classList.toggle('saved',saved);
@@ -1570,7 +1740,7 @@ function removeFavorite(id){favorites=favorites.filter(x=>String(x.userId)!==Str
 function renderFavorites(){
  const el=$('#t-favorites');if(!el)return;
  if(!favorites.length){el.innerHTML=`<div class="favorites-empty card"><div class="favorite-empty-icon">${ic('star',25)}</div><h2>Your favorites live here</h2><p>Save profiles with the star button. They stay in this browser for next time.</p><button class="btn pri" data-tab="start">Find a profile</button></div>`;return}
- el.innerHTML=`<div class="favorites-head"><div><div class="eyebrow">YOUR COLLECTION</div><h2>Favorite profiles <span>${favorites.length}</span></h2></div><button class="btn" data-action="clear-favorites">Clear all</button></div><div class="grid favorites-grid">${favorites.map((f,i)=>`<article class="favorite-card card" data-q="${esc(f.userId)}" style="--i:${i}"><div class="favorite-avatar">${f.avatarUrl?`<img src="${esc(f.avatarUrl)}" loading="lazy" alt="">`:'<span class="ph"></span>'}</div><div class="favorite-copy"><b>${esc(f.displayName||f.username)}</b><span>@${esc(f.username)} · ID ${esc(f.userId)}</span></div><button class="favorite-remove" data-unfavorite="${esc(f.userId)}" title="Remove favorite" aria-label="Remove favorite">${ic('x',14)}</button></article>`).join('')}</div>`;
+ el.innerHTML=`<div class="favorites-head"><div><div class="eyebrow">YOUR COLLECTION</div><h2>Favorite profiles <span>${favorites.length}</span></h2></div><button class="btn" data-action="clear-favorites">Clear all</button></div><div class="grid favorites-grid">${favorites.map((f,i)=>`<article class="favorite-card card" data-q="${esc(f.userId)}" style="--i:${i}"><div class="favorite-avatar">${f.avatarUrl?`<img src="${esc(f.avatarUrl)}" loading="lazy" decoding="async" alt="">`:'<span class="ph"></span>'}</div><div class="favorite-copy"><b>${esc(f.displayName||f.username)}</b><span>@${esc(f.username)} · ID ${esc(f.userId)}</span></div><button class="favorite-remove" data-unfavorite="${esc(f.userId)}" title="Remove favorite" aria-label="Remove favorite">${ic('x',14)}</button></article>`).join('')}</div>`;
 }
 function setProfImg(){
  const b=$('#avbox');if(b)b.innerHTML=data.currentThumb?`<img src="${esc(data.currentThumb)}" alt="${esc(data.user&&data.user.displayName||'Avatar')}">`:'<div class="ph"></div>';
@@ -1589,7 +1759,7 @@ function renderOverviewSections(){
  else if(!outfits.length){outfitBox.innerHTML='<div class="overview-state">No public saved outfits for this player.</div>'}
  else outfitBox.innerHTML=outfits.slice(0,8).map((o,i)=>{
   const th=data.outfitThumbs[o.id];
-  return `<article class="overview-outfit card clk" data-outfit="${esc(o.id)}" style="--i:${i}"><div class="outfit-visual">${th?`<img src="${esc(th)}" loading="lazy" alt="">`:'<div class="ph"></div>'}<span class="outfit-label">GESPEICHERT OUTFIT</span></div><div class="overview-card-copy"><b title="${esc(o.name)}">${esc(o.name)}</b><div class="overview-card-id"><span>${esc(o.id)}</span><button data-copy="${esc(o.id)}" title="Copy outfit ID">${ic('copy',12)}</button></div></div></article>`
+  return `<article class="overview-outfit card clk" data-outfit="${esc(o.id)}" style="--i:${i}"><div class="outfit-visual">${th?`<img src="${esc(th)}" loading="lazy" decoding="async" alt="">`:'<div class="ph"></div>'}<span class="outfit-label">GESPEICHERT OUTFIT</span></div><div class="overview-card-copy"><b title="${esc(o.name)}">${esc(o.name)}</b><div class="overview-card-id"><span>${esc(o.id)}</span><button data-copy="${esc(o.id)}" title="Copy outfit ID">${ic('copy',12)}</button></div></div></article>`
  }).join('');
  avatarBox.innerHTML=data.currentThumb?`<img src="${esc(data.currentThumb)}" alt="Current Roblox avatar">`:'<div class="ph"></div>';
  if(data.avatar===undefined){wearBox.innerHTML='<div class="overview-state"><span class="spinner"></span>Loading avatar items…</div>'}
@@ -1597,7 +1767,7 @@ function renderOverviewSections(){
  else if(!assets.length){wearBox.innerHTML='<div class="overview-state">No avatar items to show.</div>'}
  else wearBox.innerHTML=assets.slice(0,7).map(x=>{
   const th=data.assetThumbs[x.id],type=x.assetType&&x.assetType.name||'Item';
-  return `<div class="wearing-row"><div class="wearing-thumb">${th?`<img src="${esc(th)}" loading="lazy" alt="">`:'<div class="ph"></div>'}</div><div class="wearing-copy"><b title="${esc(x.name)}">${esc(x.name)}</b><span>${esc(type)}</span></div><button class="wearing-id" data-copy="${esc(x.id)}" title="Copy item ID">${esc(x.id)}</button></div>`
+  return `<div class="wearing-row"><div class="wearing-thumb">${th?`<img src="${esc(th)}" loading="lazy" decoding="async" alt="">`:'<div class="ph"></div>'}</div><div class="wearing-copy"><b title="${esc(x.name)}">${esc(x.name)}</b><span>${esc(type)}</span></div><button class="wearing-id" data-copy="${esc(x.id)}" title="Copy item ID">${esc(x.id)}</button></div>`
  }).join('');
 }
 function updExtra(){
@@ -1647,7 +1817,7 @@ function applyCollectionTools(key){
 }
 function itemCard(x,i){
  const th=data.assetThumbs[x.id],name=x.name||'Item',type=x.assetType&&x.assetType.name||'Item';
- return `<div class="card" data-list-item="1" data-id="${esc(x.id)}" data-name="${esc(name)}" data-kind="${esc(type)}" data-search="${esc(name+' '+type+' '+x.id)}" style="--i:${Math.min(i,14)}"><div class="th" data-aid="${x.id}">${th?`<img src="${esc(th)}" loading="lazy" alt="">`:'<div class="ph"></div>'}</div><div class="cb"><div class="nm" title="${esc(name)}">${esc(name)}</div><div class="ty">${esc(type)}</div><div class="meta" data-meta="${x.id}"></div><div class="row"><button class="chip" data-copy="${x.id}" title="ID kopieren">${x.id} ${ic('copy',11)}</button><a class="lnk" target="_blank" rel="noopener" href="https://www.roblox.com/catalog/${x.id}" title="Im Katalog öffnen">${ic('ext',14)}</a></div></div></div>`;
+ return `<div class="card" data-list-item="1" data-id="${esc(x.id)}" data-name="${esc(name)}" data-kind="${esc(type)}" data-search="${esc(name+' '+type+' '+x.id)}" style="--i:${Math.min(i,14)}"><div class="th" data-aid="${x.id}">${th?`<img src="${esc(th)}" loading="lazy" decoding="async" alt="">`:'<div class="ph"></div>'}</div><div class="cb"><div class="nm" title="${esc(name)}">${esc(name)}</div><div class="ty">${esc(type)}</div><div class="meta" data-meta="${x.id}"></div><div class="row"><button class="chip" data-copy="${x.id}" title="ID kopieren">${x.id} ${ic('copy',11)}</button><a class="lnk" target="_blank" rel="noopener" href="https://www.roblox.com/catalog/${x.id}" title="Im Katalog öffnen">${ic('ext',14)}</a></div></div></div>`;
 }
 function applyMeta(){
  $$('[data-meta]').forEach(el=>{
@@ -1693,7 +1863,7 @@ function renderOutfits(){
   renderOverviewSections();return;
  }
  if(!o.length){el.innerHTML=emptyState('Keine gespeicherten Outfits.');renderOverviewSections();return}
- el.innerHTML=`${collectionTools('outfits',[['name-asc','Name A–Z'],['name-desc','Name Z–A'],['id-desc','Newest ID']])}<div class="grid collection-grid">${o.map((x,i)=>{const th=data.outfitThumbs[x.id];return `<div class="card clk" data-list-item="1" data-name="${esc(x.name||'')}" data-search="${esc((x.name||'')+' '+x.id)}" data-id="${esc(x.id)}" data-outfit="${x.id}" style="--i:${Math.min(i,14)}"><div class="th">${th?`<img src="${esc(th)}" loading="lazy" alt="">`:'<div class="ph"></div>'}</div><div class="cb"><div class="nm" title="${esc(x.name)}">${esc(x.name)}</div><div class="ty">Klicken für Items</div><div class="row"><button class="chip" data-copy="${x.id}" title="ID kopieren">${x.id} ${ic('copy',11)}</button></div></div></div>`}).join('')}</div>`;
+ el.innerHTML=`${collectionTools('outfits',[['name-asc','Name A–Z'],['name-desc','Name Z–A'],['id-desc','Newest ID']])}<div class="grid collection-grid">${o.map((x,i)=>{const th=data.outfitThumbs[x.id];return `<div class="card clk" data-list-item="1" data-name="${esc(x.name||'')}" data-search="${esc((x.name||'')+' '+x.id)}" data-id="${esc(x.id)}" data-outfit="${x.id}" style="--i:${Math.min(i,14)}"><div class="th">${th?`<img src="${esc(th)}" loading="lazy" decoding="async" alt="">`:'<div class="ph"></div>'}</div><div class="cb"><div class="nm" title="${esc(x.name)}">${esc(x.name)}</div><div class="ty">Klicken für Items</div><div class="row"><button class="chip" data-copy="${x.id}" title="ID kopieren">${x.id} ${ic('copy',11)}</button></div></div></div>`}).join('')}</div>`;
  applyCollectionTools('outfits');renderOverviewSections();
 }
 function renderGames(){
@@ -1705,7 +1875,7 @@ function renderGames(){
  if(!g.length){el.innerHTML=emptyState('Keine öffentlichen Spiele.');return}
  el.innerHTML=`${collectionTools('games',[['visits-desc','Most visited'],['name-asc','Name A–Z'],['name-desc','Name Z–A']])}<div class="grid w collection-grid">${g.map((x,i)=>{
   const th=data.gameThumbs[x.id],pid=x.rootPlace&&x.rootPlace.id,yr=x.created?new Date(x.created).getFullYear():'';
-  return `<div class="card rowcard" data-list-item="1" data-name="${esc(x.name||'')}" data-search="${esc((x.name||'')+' '+x.id)}" data-visits="${Number(x.placeVisits)||0}" style="--i:${Math.min(i,14)}"><div class="gi">${th?`<img src="${esc(th)}" loading="lazy" alt="">`:'<div class="ph"></div>'}</div><div class="gb"><div class="nm" title="${esc(x.name)}">${esc(x.name)}</div><div class="ty">${(x.placeVisits||0).toLocaleString('de-DE')} Besuche${yr?' · seit '+yr:''}</div><div class="row">${pid?`<button class="chip" data-copy="${pid}" title="Place-ID kopieren">${pid} ${ic('copy',11)}</button><a class="lnk" target="_blank" rel="noopener" href="https://www.roblox.com/games/${pid}">${ic('ext',14)}</a>`:''}</div></div></div>`}).join('')}</div>`;
+  return `<div class="card rowcard" data-list-item="1" data-name="${esc(x.name||'')}" data-search="${esc((x.name||'')+' '+x.id)}" data-visits="${Number(x.placeVisits)||0}" style="--i:${Math.min(i,14)}"><div class="gi">${th?`<img src="${esc(th)}" loading="lazy" decoding="async" alt="">`:'<div class="ph"></div>'}</div><div class="gb"><div class="nm" title="${esc(x.name)}">${esc(x.name)}</div><div class="ty">${(x.placeVisits||0).toLocaleString('de-DE')} Besuche${yr?' · seit '+yr:''}</div><div class="row">${pid?`<button class="chip" data-copy="${pid}" title="Place-ID kopieren">${pid} ${ic('copy',11)}</button><a class="lnk" target="_blank" rel="noopener" href="https://www.roblox.com/games/${pid}">${ic('ext',14)}</a>`:''}</div></div></div>`}).join('')}</div>`;
  applyCollectionTools('games');
 }
 function renderGroups(){
@@ -1717,7 +1887,7 @@ function renderGroups(){
  if(!g.length){el.innerHTML=emptyState('In keiner Gruppe.');return}
  el.innerHTML=`${collectionTools('groups',[['members-desc','Most members'],['name-asc','Name A–Z'],['name-desc','Name Z–A']])}<div class="grid w collection-grid">${g.map((x,i)=>{
   const gr=x.group,th=data.groupThumbs[gr.id];
-  return `<div class="card rowcard" data-list-item="1" data-name="${esc(gr.name||'')}" data-search="${esc((gr.name||'')+' '+(x.role.name||'')+' '+gr.id)}" data-members="${Number(gr.memberCount)||0}" style="--i:${Math.min(i,14)}"><div class="gi">${th?`<img src="${esc(th)}" loading="lazy" alt="">`:'<div class="ph"></div>'}</div><div class="gb"><div class="nm" title="${esc(gr.name)}">${esc(gr.name)}</div><div class="ty">${esc(x.role.name)} · ${(gr.memberCount||0).toLocaleString('de-DE')} Mitglieder</div><div class="row"><button class="chip" data-copy="${gr.id}" title="ID kopieren">${gr.id} ${ic('copy',11)}</button><a class="lnk" target="_blank" rel="noopener" href="https://www.roblox.com/groups/${gr.id}">${ic('ext',14)}</a></div></div></div>`}).join('')}</div>`;
+  return `<div class="card rowcard" data-list-item="1" data-name="${esc(gr.name||'')}" data-search="${esc((gr.name||'')+' '+(x.role.name||'')+' '+gr.id)}" data-members="${Number(gr.memberCount)||0}" style="--i:${Math.min(i,14)}"><div class="gi">${th?`<img src="${esc(th)}" loading="lazy" decoding="async" alt="">`:'<div class="ph"></div>'}</div><div class="gb"><div class="nm" title="${esc(gr.name)}">${esc(gr.name)}</div><div class="ty">${esc(x.role.name)} · ${(gr.memberCount||0).toLocaleString('de-DE')} Mitglieder</div><div class="row"><button class="chip" data-copy="${gr.id}" title="ID kopieren">${gr.id} ${ic('copy',11)}</button><a class="lnk" target="_blank" rel="noopener" href="https://www.roblox.com/groups/${gr.id}">${ic('ext',14)}</a></div></div></div>`}).join('')}</div>`;
  applyCollectionTools('groups');
 }
 function renderRaw(){
@@ -1731,7 +1901,7 @@ function renderAll(){renderProfile();renderFavorites();renderItems();renderOutfi
 
 /* ---------- Outfit-Fenster (Items eines Outfits) ---------- */
 let sheetTok=0;
-function closeSheet(){sheetTok++;$('#sheetBg').classList.remove('show')}
+function closeSheet(){sheetTok++;$('#sheetBg').classList.remove('show');$('#sheet').classList.remove('studio-sheet');closeProfileCardResources()}
 function sheetShell(name,id,inner,info){
  const th=data.outfitThumbs[id];
  return `<div class="sh-head"><div class="sh-img">${th?`<img src="${esc(th)}" alt="">`:'<div class="ph"></div>'}</div><div class="sh-t"><h3 title="${esc(name)}">${esc(name)}</h3><div class="sub"><button class="chip" data-copy="${esc(id)}" title="ID kopieren">Outfit-ID ${esc(id)} ${ic('copy',12)}</button></div>${info||''}</div><button class="iconbtn" data-close="1" title="Schließen">${ic('x',18)}</button></div><div class="sh-body">${inner}</div>`;
@@ -1848,7 +2018,7 @@ async function loadAll(id,tok){
  runOutfits(false);
 
  // Avatar-Bild (groß)
- thumbMap(AV_TH,[uid],tok).then(m=>{if(!ok())return;D.currentThumb=m[uid]||null;if(isFavorite(uid)&&D.currentThumb){const f=favorites.find(x=>String(x.userId)===String(uid));if(f){f.avatarUrl=D.currentThumb;saveFavorites()}}setProfImg();recentSave()});
+ thumbMap(AV_TH,[uid],tok).then(m=>{if(!ok())return;D.currentThumb=m[uid]||null;if(profileCardState&&profileCardState.userId===uid&&D.currentThumb&&!profileCardRobloxAvatar)loadCardRobloxAvatar(D.currentThumb);if(isFavorite(uid)&&D.currentThumb){const f=favorites.find(x=>String(x.userId)===String(uid));if(f){f.avatarUrl=D.currentThumb;saveFavorites()}}setProfImg();recentSave()});
 
  // Items
  fetchRaw('https://avatar.roblox.com/v1/users/'+uid+'/avatar').then(a=>{
@@ -1912,6 +2082,15 @@ function exportProfile(){if(!data.user)return;const payload={user:data.user,user
 function exportItemsCsv(){const rows=[['id','name','type'],...(data.avatar?.assets||[]).map(x=>[x.id,x.name||'',x.assetType?.name||''])];const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');downloadBlob(`roblox-items-${data.userId||'avatar'}.csv`,csv,'text/csv;charset=utf-8');notify('CSV exported','Avatar items downloaded.')}
 async function shareProfile(){if(!data.user)return;const url=`https://www.roblox.com/users/${data.userId}/profile`;if(navigator.share){try{await navigator.share({title:`${data.user.displayName||data.user.name} on Roblox`,url})}catch(e){}}else{await copyText(url)}}
 $('#recClear').onclick=clearRecent;
+document.addEventListener('input',e=>{
+ const field=e.target.closest('[data-card-field]');
+ if(field&&profileCardState){const key=field.dataset.cardField;profileCardState[key]=field.type==='checkbox'?field.checked:field.value;drawProfileCard();return}
+ const label=e.target.closest('[data-card-stat-label]');if(label&&profileCardState){profileCardState.stats[+label.dataset.cardStatLabel].label=label.value;drawProfileCard();return}
+ const value=e.target.closest('[data-card-stat-value]');if(value&&profileCardState){profileCardState.stats[+value.dataset.cardStatValue].value=value.value;drawProfileCard()}
+});
+document.addEventListener('change',e=>{
+ const file=e.target.closest('[data-card-file]');if(file){loadProfileCardFile(file.files&&file.files[0],file.dataset.cardFile);file.value=''}
+});
 /* ---------- Events ---------- */
 document.addEventListener('click',e=>{
  const mb=e.target.closest('.mb');
@@ -1924,6 +2103,10 @@ document.addEventListener('click',e=>{
  const unfav=e.target.closest('[data-unfavorite]');if(unfav){e.stopPropagation();removeFavorite(unfav.dataset.unfavorite);return}
  const action=e.target.closest('[data-action]')?.dataset.action;
  if(action==='clear-favorites'){favorites=[];saveFavorites();notify('Favorites cleared','Your saved profile list is empty.');return}
+ if(action==='make-profile-card'){openProfileCardEditor();return}
+ if(action==='download-profile-card'){downloadProfileCard();return}
+ if(action==='reset-profile-card'){openProfileCardEditor();return}
+ if(action==='reset-card-images'){resetProfileCardImages();return}
  if(action==='share-profile'){shareProfile();return}
  if(action==='export-profile'){exportProfile();return}
  if(action==='refresh-profile'){if(data.user){rlCache.clear();search(String(data.userId))}return}
