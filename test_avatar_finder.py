@@ -122,6 +122,8 @@ class AvatarFinderTests(unittest.TestCase):
             self.assertIn("FIELDKIT[-_ ]", builder)
             self.assertIn("FIELDKIT/README.md", archive.namelist())
         self.assertIn("Entferne vorherige FIELDKIT-Versionen", bat)
+        self.assertIn('del /f /q "%FIELDKIT_DESKTOP%\\FIELDKIT.exe"', bat)
+        self.assertIn("Bitte FIELDKIT schliessen", bat)
         self.assertIn("FIELDKIT[-_ ]", bat)
 
 

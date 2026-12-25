@@ -65,8 +65,13 @@ if errorlevel 1 goto :failed
 
 if not exist "%FIELDKIT_DESKTOP%" set "FIELDKIT_DESKTOP=%USERPROFILE%"
 echo Entferne vorherige FIELDKIT-Versionen vom Zielordner...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $targets=Get-ChildItem -LiteralPath $env:FIELDKIT_DESKTOP -File -Filter 'FIELDKIT*.exe' -ErrorAction SilentlyContinue; foreach($f in $targets){if($f.Name -eq 'FIELDKIT.exe' -or $f.Name -match '^FIELDKIT[-_ ](?:v?\d[\w.-]*|old|backup|previous)\.exe$' -or $f.Name -match '^FIELDKIT \(\d+\)\.exe$'){Remove-Item -LiteralPath $f.FullName -Force}}"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $targets=Get-ChildItem -LiteralPath $env:FIELDKIT_DESKTOP -File -Filter 'FIELDKIT*.exe' -ErrorAction SilentlyContinue; foreach($f in $targets){if($f.Name -match '^FIELDKIT[-_ ](?:v?\d[\w.-]*|old|backup|previous)\.exe$' -or $f.Name -match '^FIELDKIT \(\d+\)\.exe$'){Remove-Item -LiteralPath $f.FullName -Force}}"
 if errorlevel 1 goto :failed
+if exist "%FIELDKIT_DESKTOP%\FIELDKIT.exe" del /f /q "%FIELDKIT_DESKTOP%\FIELDKIT.exe"
+if exist "%FIELDKIT_DESKTOP%\FIELDKIT.exe" (
+    echo Die alte FIELDKIT.exe kann nicht geloescht werden. Bitte FIELDKIT schliessen und erneut starten.
+    goto :failed
+)
 copy /y "%FIELDKIT_WORK%\FIELDKIT\dist\FIELDKIT.exe" "%FIELDKIT_DESKTOP%\FIELDKIT.exe" >nul
 if errorlevel 1 goto :failed
 
