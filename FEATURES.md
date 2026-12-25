@@ -3,7 +3,7 @@
 FIELDKIT is a native-window desktop app hosted by WebView2. It does not spawn an external browser. The full UI is embedded in Python so the source-file launch does not depend on extra HTML, manifest, service-worker, or icon files.
 
 - Search Roblox users by username or user ID.
-- View public avatar, profile, presence, outfits, catalog items, games, and groups.
+- View public avatar, profile, presence, up to 200 outfits via Roblox's cursor-paginated V2 API, catalog items, games, and groups. Outfit thumbnails load in the background.
 - Save favorites and recent searches locally; filter and export profile/item data.
 - Store app cache and local data under `%LOCALAPPDATA%\\FIELDKIT` in the packaged Windows executable.
 - Build one Windows executable with `build_windows.bat`.

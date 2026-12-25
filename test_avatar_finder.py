@@ -116,6 +116,8 @@ class AvatarFinderTests(unittest.TestCase):
             self.assertIn("webview.create_window", source)
             self.assertIn("private_mode=False", source)
             self.assertIn("MAX_OUTFITS_PER_USER = 200", source)
+            self.assertIn('"paginationToken": token', source)
+            self.assertIn("Return the outfit list immediately", source)
             self.assertIn("FIELDKIT/icons/fieldkit.ico", archive.namelist())
             builder = archive.read("FIELDKIT/build_windows.bat").decode()
             self.assertIn("rmdir /s /q \"build\"", builder)
@@ -207,23 +209,49 @@ class AvatarFinderTests(unittest.TestCase):
             self.request("/api/https%3A%2F%2Fexample.org%2F")
         self.assertEqual(error.exception.code, 403)
 
-    def test_outfit_list_fetches_up_to_200_across_four_roblox_pages(self):
+    def test_outfit_list_fetches_up_to_200_using_v2_pagination_tokens(self):
         import urllib.parse
-        queried_pages = []
+        queried_tokens = []
         def cached_page(url, call, ttl):
-            page = int(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["page"][0])
-            queried_pages.append(page)
+            parsed = urllib.parse.urlparse(url)
+            params = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            self.assertIn("/v2/avatar/users/87654321/outfits", parsed.path)
+            self.assertEqual(params["itemsPerPage"], ["50"])
+            self.assertEqual(params["isEditable"], ["true"])
+            self.assertEqual(params["outfitType"], ["Avatar"])
+            token = params["paginationToken"][0]
+            queried_tokens.append(token)
+            page = 1 if not token else int(token.split("-")[1]) + 1
             start = (page - 1) * tool_hub.OUTFIT_PAGE_SIZE + 1
             rows = [{"id": item_id, "name": "Avatar %d" % item_id}
                     for item_id in range(start, start + tool_hub.OUTFIT_PAGE_SIZE)]
-            return 200, json.dumps({"data": rows}).encode(), "MISS"
-        with patch("tool_hub.cached", side_effect=cached_page), patch("tool_hub.thumbs", return_value={}):
+            next_token = "page-%d" % page if page < 4 else ""
+            return 200, json.dumps({"data": rows, "paginationToken": next_token}).encode(), "MISS"
+        with patch("tool_hub.cached", side_effect=cached_page), patch("tool_hub.thumbs") as thumbs:
             code, body, tag = tool_hub.outfits_payload(87654321)
         result = json.loads(body)
         self.assertEqual(code, 200)
         self.assertEqual(result["count"], 200)
         self.assertEqual(len(result["data"]), 200)
-        self.assertEqual(queried_pages, [1, 2, 3, 4])
+        self.assertEqual(queried_tokens, ["", "page-1", "page-2", "page-3"])
+        thumbs.assert_not_called()
+
+    def test_outfit_list_falls_back_to_v1_when_v2_fails(self):
+        import urllib.parse
+        queried_paths = []
+        def cached_page(url, call, ttl):
+            parsed = urllib.parse.urlparse(url)
+            queried_paths.append(parsed.path)
+            if "/v2/" in parsed.path:
+                return 403, b'{"errors":[]}', "MISS"
+            rows = [{"id": item_id, "name": "Avatar %d" % item_id} for item_id in range(1, 4)]
+            return 200, json.dumps({"data": rows}).encode(), "MISS"
+        with patch("tool_hub.cached", side_effect=cached_page):
+            code, body, _ = tool_hub.outfits_payload(87654322)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["count"], 3)
+        self.assertIn("/v2/avatar/users/87654322/outfits", queried_paths[0])
+        self.assertIn("/v1/users/87654322/outfits", queried_paths[1])
 
     def test_outfit_route_rejects_non_numeric_ids(self):
         with self.assertRaises(HTTPError) as error:

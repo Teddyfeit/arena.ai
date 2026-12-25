@@ -291,50 +291,67 @@ def warm(ids):
             pass
 
 
-def _fetch_outfit_pages(uid, url_template, fresh=False):
-    """Fetch at most 200 saved avatars, following Roblox's 50-items-per-page cap."""
-    rows, seen = [], set()
+def _fetch_outfit_pages(uid, api_version, fresh=False):
+    """Fetch up to 200 outfits, using V2 continuation tokens and a capped V1 fallback."""
+    rows, seen_ids = [], set()
     last_error = None
+    token = ""
+    seen_tokens = set()
     page_count = (MAX_OUTFITS_PER_USER + OUTFIT_PAGE_SIZE - 1) // OUTFIT_PAGE_SIZE
     for page in range(1, page_count + 1):
-        url = url_template.format(uid=uid, page=page, page_size=OUTFIT_PAGE_SIZE)
+        if api_version == 2:
+            params = {
+                "itemsPerPage": OUTFIT_PAGE_SIZE,
+                "isEditable": "true",
+                "outfitType": "Avatar",
+                "paginationToken": token,
+            }
+            url = ("https://avatar.roblox.com/v2/avatar/users/%d/outfits?%s"
+                   % (uid, urllib.parse.urlencode(params)))
+        else:
+            params = {"itemsPerPage": OUTFIT_PAGE_SIZE, "page": page}
+            url = ("https://avatar.roblox.com/v1/users/%d/outfits?%s"
+                   % (uid, urllib.parse.urlencode(params)))
         if fresh:
             db_del(url)
-        code, body, _ = cached(url, lambda u=url: upstream(u), 120)
+        code, body, _ = cached(url, lambda u=url: upstream(u, retry429=False), 120)
         if code != 200:
             last_error = (code, body)
             if rows:
                 break
             return None, last_error
         try:
-            batch = json.loads(body).get("data") or []
+            payload = json.loads(body)
+            batch = payload.get("data") or []
         except Exception:
-            batch = []
+            payload, batch = {}, []
         batch = [row for row in batch if isinstance(row, dict) and isinstance(row.get("id"), int)]
         if not batch:
             break
+        previous_count = len(rows)
         for row in batch:
-            if row["id"] not in seen:
+            if row["id"] not in seen_ids:
                 rows.append(row)
-                seen.add(row["id"])
+                seen_ids.add(row["id"])
                 if len(rows) >= MAX_OUTFITS_PER_USER:
                     break
-        if len(rows) >= MAX_OUTFITS_PER_USER or len(batch) < OUTFIT_PAGE_SIZE:
+        if len(rows) >= MAX_OUTFITS_PER_USER or len(rows) == previous_count:
+            break
+        if api_version == 2:
+            next_token = payload.get("paginationToken") or payload.get("nextPageCursor") or ""
+            if not isinstance(next_token, str) or not next_token or next_token in seen_tokens:
+                break
+            seen_tokens.add(next_token)
+            token = next_token
+        elif len(batch) < OUTFIT_PAGE_SIZE:
             break
     return rows, last_error
 
 
 def outfits_payload(uid, fresh=False):
     key = "OUTFITS %d" % uid
-    url_templates = [
-        "https://avatar.roblox.com/v1/users/{uid}/outfits?itemsPerPage={page_size}&page={page}",
-        "https://avatar.roblox.com/v2/avatar/users/{uid}/outfits?page={page}&itemsPerPage={page_size}&isEditable=true",
-    ]
-    page_urls = [template.format(uid=uid, page=page, page_size=OUTFIT_PAGE_SIZE)
-                 for template in url_templates
-                 for page in range(1, (MAX_OUTFITS_PER_USER // OUTFIT_PAGE_SIZE) + 1)]
     if fresh:
-        db_del(key, *page_urls)
+        db_del(key)
     r = db_get(key)
     if r and r[2] > time.time():
         return r[0], r[1], "HIT"
@@ -346,27 +363,25 @@ def outfits_payload(uid, fresh=False):
             return r[0], r[1], "HIT"
         rows = None
         last = (502, b'{"error":"Roblox nicht erreichbar"}')
-        for template in url_templates:
-            fetched, error = _fetch_outfit_pages(uid, template, fresh=fresh)
+        # V2 is the supported cursor-paginated endpoint. V1 is only a fallback.
+        for api_version in (2, 1):
+            fetched, error = _fetch_outfit_pages(uid, api_version, fresh=fresh)
             if fetched:
                 rows = fetched[:MAX_OUTFITS_PER_USER]
                 break
             if error:
                 last = error
-            elif rows is None:
+            elif api_version == 2:
+                # Empty V2 results can be an endpoint compatibility issue; try V1 once.
                 rows = []
         if rows is None:
             return last[0], last[1], "MISS"
-        ids = [row["id"] for row in rows]
-        try:
-            thumbnails = thumbs(THUMB_OUTFITS, ids) if ids else {}
-        except Exception:
-            thumbnails = {}
-        data = [{"id": row["id"], "name": row.get("name") or "Outfit",
-                 "thumbnail": thumbnails.get(str(row["id"]))} for row in rows]
+        # Return the outfit list immediately. The browser requests thumbnails in the
+        # background so image generation cannot delay the list itself.
+        data = [{"id": row["id"], "name": row.get("name") or "Outfit", "thumbnail": None}
+                for row in rows]
         out = json.dumps({"data": data, "count": len(data)}).encode("utf-8")
-        missing = any(row["thumbnail"] is None for row in data)
-        db_put(key, 200, out, 15 if missing else 90)
+        db_put(key, 200, out, OUTFIT_TTL)
         return 200, out, "MISS"
 
 
