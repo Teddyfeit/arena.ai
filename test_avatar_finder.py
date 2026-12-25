@@ -134,7 +134,8 @@ class AvatarFinderTests(unittest.TestCase):
     def test_profile_card_editor_and_low_memory_controls_are_available(self):
         page = tool_hub.PAGE
         for marker in (
-            'data-action="make-profile-card"', 'function openProfileCardEditor()',
+            'id="profileCardButton"', 'cardButton.addEventListener(\'click\',openProfileCardEditor)',
+            'function openProfileCardEditor()',
             'function drawProfileCard()', 'function startProfileCardDrag(event)',
             'function moveProfileCardDrag(event)', 'function addProfileCardText()',
             'data-card-prop="text"', 'data-card-file="background"', 'data-action="add-card-text"',
@@ -145,6 +146,9 @@ class AvatarFinderTests(unittest.TestCase):
                 self.assertIn(marker, page)
         self.assertIn("Avatar / Hintergrund zurücksetzen", page)
         self.assertIn("Ziehe Elemente direkt auf der Karte", page)
+        editor = page.split("function openProfileCardEditor()", 1)[1].split("function selectedProfileCardElement()", 1)[0]
+        self.assertIn("$('#sheetBg').classList.add('show')", editor)
+        self.assertIn("console.error('FIELDKIT profile-card editor failed'", editor)
 
     def test_avatar_design_and_preferences_remain_in_page(self):
         page = tool_hub.PAGE

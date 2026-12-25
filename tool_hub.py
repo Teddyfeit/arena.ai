@@ -1558,7 +1558,7 @@ function renderProfile(){
    <div class="profile-actions">
     <a class="btn pri" target="_blank" rel="noopener" href="https://www.roblox.com/users/${esc(id)}/profile">${ic('ext',15)} View on Roblox</a>
     <button class="btn favorite-toggle" id="favoriteToggle" data-fav-current="1"></button>
-    <button class="btn card-studio-trigger" data-action="make-profile-card">${ic('image',14)} Profilbild gestalten</button>
+    <button class="btn card-studio-trigger" id="profileCardButton" type="button">${ic('image',14)} Profilbild gestalten</button>
     <div class="profile-tool-row">
      <button class="tool-btn" data-action="share-profile" title="Copy profile link" aria-label="Copy profile link">${ic('share',14)}</button>
      <button class="tool-btn" data-action="export-profile" title="Download profile JSON" aria-label="Download profile JSON">${ic('download',14)}</button>
@@ -1593,6 +1593,7 @@ function renderProfile(){
    </div>
   </section>
  </div>`;
+ const cardButton=$('#profileCardButton');if(cardButton)cardButton.addEventListener('click',openProfileCardEditor);
  setProfImg();updateFavoriteButton();updExtra();renderOverviewSections();
 }
 const PROFILE_CARD_THEMES={
@@ -1638,7 +1639,9 @@ function profileCardDefaults(){
 }
 function openProfileCardEditor(){
  if(!data.user)return;
+ try{
  closeSheet();profileCardState=profileCardDefaults();
+ $('#sheetBg').classList.add('show');
  $('#sheet').classList.add('studio-sheet');
  $('#sheet').innerHTML=`<div class="sh-head"><div class="sh-img" style="display:grid;place-items:center;color:#b99cff">${ic('image',27)}</div><div class="sh-t"><h3>Profilbild-Studio</h3><div class="sub">Elemente frei verschieben, bearbeiten und als PNG speichern</div></div><button class="iconbtn" data-close="1" title="Schließen">${ic('x',18)}</button></div>
  <div class="sh-body"><div class="card-studio-layout">
@@ -1662,6 +1665,10 @@ function openProfileCardEditor(){
  renderProfileCardEditorControls();
  if(data.currentThumb)loadCardRobloxAvatar(data.currentThumb);
  drawProfileCard();
+ }catch(error){
+  console.error('FIELDKIT profile-card editor failed',error);
+  closeSheet();showAlert('Profilbild-Studio konnte nicht geöffnet werden',String(error&&error.message||error||'Unbekannter Fehler'));
+ }
 }
 function selectedProfileCardElement(){return profileCardState&&(profileCardState.elements||[]).find(e=>e.id===profileCardState.selected)||null}
 function renderProfileCardEditorControls(){
@@ -2180,7 +2187,6 @@ document.addEventListener('click',e=>{
  const unfav=e.target.closest('[data-unfavorite]');if(unfav){e.stopPropagation();removeFavorite(unfav.dataset.unfavorite);return}
  const action=e.target.closest('[data-action]')?.dataset.action;
  if(action==='clear-favorites'){favorites=[];saveFavorites();notify('Favorites cleared','Your saved profile list is empty.');return}
- if(action==='make-profile-card'){openProfileCardEditor();return}
  if(action==='download-profile-card'){downloadProfileCard();return}
  if(action==='reset-profile-card'){openProfileCardEditor();return}
  if(action==='reset-card-images'){resetProfileCardImages();return}
