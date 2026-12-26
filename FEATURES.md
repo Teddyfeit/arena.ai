@@ -5,6 +5,7 @@ FIELDKIT is a native-window desktop app hosted by WebView2. It does not spawn an
 - Search Roblox users by username or user ID.
 - View public avatar, profile, presence, up to 200 outfits via Roblox's cursor-paginated V2 API, catalog items, games, and groups. Outfit thumbnails load in the background.
 - Create a shareable profile-card image from the profile, then edit its text, stats, colors, theme, avatar, and background before saving a PNG.
+- From a Roblox profile, run Sherlock Project's bundled public-site checks for the exact displayed username and open reported matches by site. Adult sites are excluded; matches are unverified username coincidences, not identity confirmation.
 - Keep large profile views lighter on memory with a bounded request cache, lazy card rendering, and low-overhead collection tiles.
 - Save favorites and recent searches locally; filter and export profile/item data.
 - Store app cache and local data under `%LOCALAPPDATA%\\FIELDKIT` in the packaged Windows executable.

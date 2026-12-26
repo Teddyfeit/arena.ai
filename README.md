@@ -10,7 +10,9 @@ Requirements: Windows 10/11, Python 3.10+, and an internet connection. The singl
 
 Alternatively, download the complete project folder (not only the raw `tool_hub.py` file), then double-click `build_windows.bat` and launch `dist/FIELDKIT.exe`.
 
-The build script installs `pywebview` and PyInstaller, then packages the app as a single executable. The outfit view loads up to 200 entries using Roblox's cursor-paginated V2 endpoint and loads thumbnails in the background so the list appears sooner. Profile cards can be generated from account stats, edited (including image, theme, and text), and saved as PNG. A bounded request cache and lazy collection rendering help keep memory use lower. The executable keeps cache and local app data under `%LOCALAPPDATA%\\FIELDKIT`.
+The build script installs `pywebview`, PyInstaller, and Sherlock Project, then packages the app as a single executable. The outfit view loads up to 200 entries using Roblox's cursor-paginated V2 endpoint and loads thumbnails in the background so the list appears sooner. Profile cards can be generated from account stats, edited (including image, theme, and text), and saved as PNG. A bounded request cache and lazy collection rendering help keep memory use lower. The executable keeps cache and local app data under `%LOCALAPPDATA%\\FIELDKIT`.
+
+On a Roblox profile, **Username anderswo suchen** runs Sherlock Project against its bundled public-site registry (adult sites are excluded). Results link to pages Sherlock reports as username matches; they are unverified name matches, not proof that accounts belong to the same person. The first search may take a while because public sites are checked live. Sherlock Project 0.16.2 is MIT-licensed; its site data and license are bundled in `sherlock_sites.json` and `licenses/Sherlock-MIT.txt`.
 
 ## Run from source
 

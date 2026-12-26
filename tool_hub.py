@@ -2,7 +2,8 @@
 # Start with: python tool_hub.py
 from __future__ import annotations
 
-import argparse, os, sys, json, re, time, sqlite3, threading
+import argparse, os, sys, json, re, time, sqlite3, threading, uuid
+import concurrent.futures
 import urllib.request, urllib.error, urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
@@ -30,6 +31,11 @@ ALLOWED_HOSTS = {
     "catalog.roblox.com", "friends.roblox.com", "games.roblox.com",
     "groups.roblox.com", "presence.roblox.com",
 }
+SHERLOCK_JOBS = {}
+SHERLOCK_JOBS_LOCK = threading.Lock()
+SHERLOCK_RUN_LOCK = threading.Lock()
+SHERLOCK_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="fieldkit-sherlock")
+SHERLOCK_JOB_TTL = 1800
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AvatarFinder/1.0"
 SEM = threading.Semaphore(MAX_PARALLEL)
 
@@ -195,9 +201,75 @@ def log(tag, code, url):
         pass
 
 
-# Public username checks. The status/message/probe distinction follows the
-# MIT-licensed Sherlock project's published site-checking approach; this app keeps
-# a small, curated registry and treats ambiguous platform responses as unverified.
+def _sherlock_worker(user_id, username):
+    """Run Sherlock's bundled checks only after an explicit profile-button click."""
+    try:
+        profile_url = "https://users.roblox.com/v1/users/%s" % user_id
+        code, body, _ = cached(profile_url, lambda: upstream(profile_url), 600)
+        if code != 200:
+            return {"error": "Das Roblox-Profil konnte nicht geprüft werden."}
+        profile = json.loads(body.decode("utf-8"))
+        if str(profile.get("id")) != user_id or profile.get("name") != username:
+            return {"error": "Der angezeigte Roblox-Benutzername stimmt nicht mit dem Profil überein."}
+
+        with SHERLOCK_RUN_LOCK:
+            from sherlock_project.notify import QueryNotify
+            import sherlock_project.sherlock as sherlock_module
+            data_path = os.path.join(getattr(sys, "_MEIPASS", APP_SOURCE_DIR), "sherlock_sites.json")
+            with open(data_path, "r", encoding="utf-8") as stream:
+                site_data = json.load(stream)
+            # Exclude adult sites; the data and check implementation are Sherlock's.
+            site_data = {name: site for name, site in site_data.items()
+                         if isinstance(site, dict) and not site.get("isNSFW")}
+            # Sherlock 0.16.2 leaves its request pool open; close it after the checks to
+            # avoid retaining a worker pool or HTTP connection cache in the desktop app.
+            session_class = sherlock_module.SherlockFuturesSession
+            original_init = session_class.__init__
+            sessions = []
+            def tracked_init(self, *args, **kwargs):
+                original_init(self, *args, **kwargs)
+                sessions.append(self)
+            session_class.__init__ = tracked_init
+            try:
+                results = sherlock_module.sherlock(username, site_data, QueryNotify(), timeout=15)
+            finally:
+                session_class.__init__ = original_init
+                for session in sessions:
+                    session.close()
+                    if session.session:
+                        session.session.close()
+        for result in results.values():
+            result.pop("response_text", None)
+        matches = []
+        for site_name, result in results.items():
+            status = result.get("status")
+            if status is None or str(getattr(status, "status", status)) != "Claimed":
+                continue
+            profile_link = result.get("url_user")
+            parsed = urllib.parse.urlparse(profile_link or "")
+            if parsed.scheme != "https" or not parsed.hostname:
+                continue
+            matches.append({"site": site_name, "url": profile_link})
+        matches.sort(key=lambda item: item["site"].casefold())
+        return {"username": username, "matches": matches, "checked": len(site_data)}
+    except Exception:
+        return {"error": "Die Sherlock-Suche konnte nicht abgeschlossen werden. Bitte prüfe die Internetverbindung und versuche es später erneut."}
+
+
+def start_sherlock_job(user_id, username):
+    now = time.time()
+    with SHERLOCK_JOBS_LOCK:
+        expired = [key for key, job in SHERLOCK_JOBS.items()
+                   if job["future"].done() and now - job["created"] > SHERLOCK_JOB_TTL]
+        for key in expired:
+            SHERLOCK_JOBS.pop(key, None)
+        if sum(not job["future"].done() for job in SHERLOCK_JOBS.values()) >= 1:
+            return None
+        task_id = uuid.uuid4().hex
+        SHERLOCK_JOBS[task_id] = {"created": now, "future": SHERLOCK_EXECUTOR.submit(_sherlock_worker, user_id, username)}
+        return task_id
+
+
 # ---------------------------------------------------------------- Bilder
 def thumbs(base, ids, tries=2, wait=0.35):
     """Bilder holen, 'Pending' nachladen. Rückgabe: {id(str): url}"""
@@ -425,6 +497,18 @@ class H(BaseHTTPRequestHandler):
             u = urllib.parse.urlparse(p)
             q = urllib.parse.parse_qs(u.query)
             fresh = bool(q.get("fresh"))
+            if u.path.startswith("/x/sherlock/"):
+                task_id = u.path.rsplit("/", 1)[-1]
+                if not re.fullmatch(r"[a-f0-9]{32}", task_id):
+                    return self.jout({"error": "Suchanfrage nicht gefunden."}, 404)
+                with SHERLOCK_JOBS_LOCK:
+                    job = SHERLOCK_JOBS.get(task_id)
+                if not job:
+                    return self.jout({"error": "Suchanfrage abgelaufen. Bitte starte sie erneut."}, 404)
+                if not job["future"].done():
+                    return self.jout({"status": "running"})
+                result = job["future"].result()
+                return self.jout({"status": "complete", **result})
             if u.path == "/x/recent":
                 return self.jout(recent_list())
             if u.path.startswith("/x/outfits/"):
@@ -485,7 +569,21 @@ class H(BaseHTTPRequestHandler):
             if n < 2 or n > 65536:
                 return self.jout({"error": "Die Anfrage ist leer oder zu groß."}, 413)
             raw = self.rfile.read(n) if n else b""
-            if self.path == "/x/recent":
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/x/sherlock":
+                try:
+                    d = json.loads(raw.decode("utf-8") or "{}")
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    return self.jout({"error": "Ungültige Suchanfrage."}, 400)
+                username = d.get("username") if isinstance(d, dict) else None
+                user_id = str(d.get("userId", "")) if isinstance(d, dict) else ""
+                if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,20}", username) or not re.fullmatch(r"[0-9]{1,20}", user_id) or int(user_id) < 1:
+                    return self.jout({"error": "Ungültiger Roblox-Benutzername oder Profil-ID."}, 400)
+                task_id = start_sherlock_job(user_id, username)
+                if task_id is None:
+                    return self.jout({"error": "Es läuft bereits eine Sherlock-Suche. Bitte warte kurz."}, 429)
+                return self.jout({"taskId": task_id, "status": "running"}, 202)
+            if path == "/x/recent":
                 try:
                     d = json.loads(raw.decode("utf-8") or "{}")
                 except Exception:
@@ -1108,6 +1206,17 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 .collection-grid>.card{content-visibility:auto;contain-intrinsic-size:280px 330px;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important}
 .collection-grid>.card::after{display:none}
 .profile-actions .card-studio-trigger{background:linear-gradient(115deg,#8c5cff,#ec5caa);border:0;color:#fff;box-shadow:0 7px 20px rgba(146,83,255,.28)}
+.profile-actions .sherlock-trigger{background:linear-gradient(115deg,#1d9278,#27b992);border:0;color:#fff;box-shadow:0 6px 16px rgba(28,174,138,.22)}
+.sherlock-panel{grid-column:1/-1;min-width:0;padding:12px 14px;border:1px solid rgba(255,255,255,.19);border-radius:14px;background:rgba(18,22,39,.34);color:#f5f5fc}
+.sherlock-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12px;font-weight:750}
+.sherlock-head .section-icon{background:linear-gradient(140deg,#27b992,#168bd1)}
+.sherlock-note{margin:0 0 9px;color:#c3c6d8;font-size:10px;line-height:1.55}
+.sherlock-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:7px}
+.sherlock-result{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:8px 10px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.06);color:#f2f3fb;text-decoration:none;font-size:10px}
+.sherlock-result:hover{border-color:rgba(100,210,190,.5);background:rgba(45,180,148,.12)}
+.sherlock-result b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sherlock-result span{flex:none;color:#aeb3ca;font-size:9px}
+.sherlock-status{min-height:22px;color:#d1d4e3;font-size:10px}.sherlock-status .spinner{display:inline-block;width:13px;height:13px;margin-right:7px;vertical-align:middle;border-width:2px}
+@media(max-width:520px){.sherlock-panel{padding:10px}.sherlock-results{grid-template-columns:1fr 1fr}.profile-actions{flex-wrap:wrap}.profile-actions .sherlock-trigger{flex:1 0 100%;min-width:100%}}
 .sheet.studio-sheet{width:min(1080px,calc(100vw - 24px));max-height:min(92dvh,940px)}
 .card-studio-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(285px,.85fr);gap:16px;align-items:start}
 .card-studio-preview{min-width:0;padding:10px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(145deg,rgba(255,255,255,.08),rgba(255,255,255,.025));box-shadow:inset 0 1px 0 var(--rim)}
@@ -1535,6 +1644,43 @@ function presencePill(p){
 }
 const STATS=[['stFriends','Freunde'],['stFollowers','Follower'],['stFollowing','Folgt'],['stItems','Items'],['stOutfits','Outfits'],['stGames','Spiele'],['stGroups','Gruppen']];
 
+async function runSherlockProfileSearch(button){
+ if(!data.user||!data.user.name||!data.userId)return;
+ const username=data.user.name,userId=String(data.userId),panel=$('#sherlockPanel');
+ if(!panel)return;
+ panel.hidden=false;$('#sherlockCount').textContent='';$('#sherlockResults').innerHTML='';
+ $('#sherlockStatus').innerHTML=loadingState('Sherlock prüft öffentliche Websites. Das kann etwas dauern …');
+ button.disabled=true;button.textContent='Suche läuft …';
+ try{
+  const started=await fetch('/x/sherlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId,username})});
+  const task=await started.json();if(!started.ok)throw new Error(task.error||'Suche konnte nicht gestartet werden.');
+  let result=null;
+  for(let attempt=0;attempt<360;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,1500));
+   if(String(data.userId)!==userId)return;
+   const response=await fetch('/x/sherlock/'+encodeURIComponent(task.taskId));
+   const status=await response.json();if(!response.ok)throw new Error(status.error||'Suchanfrage nicht verfügbar.');
+   if(status.status==='complete'){result=status;break}
+  }
+  if(!result)throw new Error('Die Suche dauert länger als erwartet. Bitte starte sie erneut.');
+  if(String(data.userId)!==userId)return;
+  if(result.error)throw new Error(result.error);
+  const matches=Array.isArray(result.matches)?result.matches:[];
+  $('#sherlockCount').textContent=matches.length+' Treffer · '+result.checked+' Websites geprüft';
+  $('#sherlockStatus').textContent=matches.length?'Mögliche Username-Treffer — keine Identitätsbestätigung.':`Keine Username-Treffer unter ${result.checked} geprüften Websites gefunden.`;
+  $('#sherlockResults').innerHTML=matches.map(match=>{
+   let url;try{url=new URL(match.url)}catch(e){return ''}
+   if(url.protocol!=='https:')return '';
+   return `<a class="sherlock-result" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer"><b>${esc(match.site)}</b><span>Profil öffnen ↗</span></a>`;
+  }).join('');
+ }catch(error){
+  if(String(data.userId)===userId)$('#sherlockStatus').textContent=error.message||'Die Suche ist fehlgeschlagen.';
+ }finally{
+  button.disabled=false;
+  if(String(data.userId)===userId)button.innerHTML=`${ic('search',14)} Erneut suchen`;
+ }
+}
+
 function renderProfile(){
  const el=$('#t-profil');
  if(!data.user){el.innerHTML=needUser();return}
@@ -1559,6 +1705,7 @@ function renderProfile(){
     <a class="btn pri" target="_blank" rel="noopener" href="https://www.roblox.com/users/${esc(id)}/profile">${ic('ext',15)} View on Roblox</a>
     <button class="btn favorite-toggle" id="favoriteToggle" data-fav-current="1"></button>
     <button class="btn card-studio-trigger" id="profileCardButton" type="button">${ic('image',14)} Profilbild gestalten</button>
+    <button class="btn sherlock-trigger" id="sherlockButton" type="button">${ic('search',14)} Username anderswo suchen</button>
     <div class="profile-tool-row">
      <button class="tool-btn" data-action="share-profile" title="Copy profile link" aria-label="Copy profile link">${ic('share',14)}</button>
      <button class="tool-btn" data-action="export-profile" title="Download profile JSON" aria-label="Download profile JSON">${ic('download',14)}</button>
@@ -1568,6 +1715,12 @@ function renderProfile(){
    </div>
    ${u.description?`<p class="profile-description">${esc(u.description)}</p>`:''}
    <div id="pfHist" class="profile-history"></div>
+   <section id="sherlockPanel" class="sherlock-panel" hidden aria-live="polite">
+    <div class="sherlock-head"><span class="section-icon">${ic('search',14)}</span><span>Username-Matches</span><span id="sherlockCount" class="heading-count"></span></div>
+    <p class="sherlock-note">Sherlock prüft öffentliche Websites auf denselben Username. Ein Treffer ist nur eine Namensübereinstimmung und bestätigt nicht, dass die Profile derselben Person gehören.</p>
+    <div id="sherlockStatus" class="sherlock-status"></div>
+    <div id="sherlockResults" class="sherlock-results"></div>
+   </section>
    ${u.isBanned?'<span class="tag red">Account banned</span>':''}
   </section>
   <nav class="profile-tabs" aria-label="Profile sections">
@@ -1594,6 +1747,7 @@ function renderProfile(){
   </section>
  </div>`;
  const cardButton=$('#profileCardButton');if(cardButton)cardButton.addEventListener('click',openProfileCardEditor);
+ const sherlockButton=$('#sherlockButton');if(sherlockButton)sherlockButton.addEventListener('click',()=>runSherlockProfileSearch(sherlockButton));
  setProfImg();updateFavoriteButton();updExtra();renderOverviewSections();
 }
 const PROFILE_CARD_THEMES={

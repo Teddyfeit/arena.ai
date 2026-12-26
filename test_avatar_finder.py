@@ -1,6 +1,7 @@
 """Offline HTTP and UI checks for the standalone Roblox Avatar Finder."""
 import json
 import sqlite3
+import concurrent.futures
 import subprocess
 import sys
 import threading
@@ -80,6 +81,42 @@ class AvatarFinderTests(unittest.TestCase):
         self.assertEqual(info["app"], "FIELDKIT Roblox Avatar Finder")
         self.assertEqual(info["tools"], ["avatar-finder"])
 
+    def test_sherlock_search_route_validates_profile_and_returns_job_results(self):
+        invalid = Request(self.base + "/x/sherlock", data=json.dumps({"username": "bad name", "userId": "123"}).encode(), method="POST", headers={"Content-Type": "application/json"})
+        with self.assertRaises(HTTPError) as error:
+            urlopen(invalid, timeout=4)
+        self.assertEqual(error.exception.code, 400)
+
+        future = concurrent.futures.Future()
+        future.set_result({"username": "Builder_01", "matches": [{"site": "Example", "url": "https://example.com/Builder_01"}], "checked": 462})
+        with patch.object(tool_hub, "start_sherlock_job", return_value="a" * 32) as start:
+            with tool_hub.SHERLOCK_JOBS_LOCK:
+                tool_hub.SHERLOCK_JOBS["a" * 32] = {"created": __import__("time").time(), "future": future}
+            with self.request("/x/sherlock", method="POST", body={"userId": "123", "username": "Builder_01"}) as response:
+                accepted = json.loads(response.read())
+                self.assertEqual(response.status, 202)
+            self.assertEqual(accepted["taskId"], "a" * 32)
+            start.assert_called_once_with("123", "Builder_01")
+        with self.request("/x/sherlock/" + "a" * 32) as response:
+            result = json.loads(response.read())
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["matches"][0]["site"], "Example")
+        with tool_hub.SHERLOCK_JOBS_LOCK:
+            tool_hub.SHERLOCK_JOBS.pop("a" * 32, None)
+
+    def test_sherlock_profile_button_and_cautionary_match_ui(self):
+        for marker in (
+            'id="sherlockButton"', 'id="sherlockPanel"', 'class="sherlock-result"',
+            "runSherlockProfileSearch(sherlockButton)", "fetch('/x/sherlock'", "target=\"_blank\" rel=\"noopener noreferrer\"",
+            "keine Identitätsbestätigung", "Sherlock prüft öffentliche Websites",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, tool_hub.PAGE)
+        source = Path(__file__).with_name("tool_hub.py").read_text()
+        self.assertIn("not site.get(\"isNSFW\")", source)
+        self.assertIn("import sherlock_project.sherlock as sherlock_module", source)
+        self.assertIn("profile.get(\"name\") != username", source)
+
     def test_native_desktop_window_uses_embedded_webview(self):
         from unittest.mock import Mock
         native_webview = Mock()
@@ -125,6 +162,11 @@ class AvatarFinderTests(unittest.TestCase):
             self.assertIn("rmdir /s /q \"build\"", builder)
             self.assertIn("FIELDKIT[-_ ]", builder)
             self.assertIn("FIELDKIT/README.md", archive.namelist())
+            self.assertIn("FIELDKIT/sherlock_sites.json", archive.namelist())
+            self.assertIn("FIELDKIT/licenses/Sherlock-MIT.txt", archive.namelist())
+            self.assertIn("FIELDKIT/SHERLOCK-NOTICE.md", archive.namelist())
+            self.assertIn("sherlock-project==0.16.2", archive.read("FIELDKIT/requirements.txt").decode())
+            self.assertIn("sherlock_sites.json;.", builder)
         self.assertIn("Entferne vorherige FIELDKIT-Versionen", bat)
         self.assertIn('del /f /q "%FIELDKIT_DESKTOP%\\FIELDKIT.exe"', bat)
         self.assertIn("Bitte FIELDKIT schliessen", bat)

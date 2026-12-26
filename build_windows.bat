@@ -26,7 +26,7 @@ py -3 -m pip install -r requirements.txt
 if errorlevel 1 goto :failed
 
 echo Building the standalone FIELDKIT desktop application...
-py -3 -m PyInstaller --noconfirm --clean --onefile --windowed --name FIELDKIT --icon "icons\fieldkit.ico" --collect-all webview --collect-all clr_loader --collect-all pythonnet tool_hub.py
+py -3 -m PyInstaller --noconfirm --clean --onefile --windowed --name FIELDKIT --icon "icons\fieldkit.ico" --collect-all webview --collect-all clr_loader --collect-all pythonnet --collect-all sherlock_project --collect-all requests_futures --add-data "sherlock_sites.json;." tool_hub.py
 if errorlevel 1 goto :failed
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $targets=Get-ChildItem -LiteralPath (Join-Path $PWD 'dist') -File -Filter 'FIELDKIT*.exe' -ErrorAction SilentlyContinue; foreach($f in $targets){if($f.Name -match '^FIELDKIT[-_ ](?:v?\d[\w.-]*|old|backup|previous)\.exe$' -or $f.Name -match '^FIELDKIT \(\d+\)\.exe$'){Remove-Item -LiteralPath $f.FullName -Force}}"
