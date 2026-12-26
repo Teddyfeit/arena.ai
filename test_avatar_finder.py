@@ -162,6 +162,7 @@ class AvatarFinderTests(unittest.TestCase):
             self.assertIn("rmdir /s /q \"build\"", builder)
             self.assertIn("FIELDKIT[-_ ]", builder)
             self.assertIn("FIELDKIT/README.md", archive.namelist())
+            self.assertIn("for %%V in (3.13 3.12 3.11 3.10)", builder)
             self.assertIn("FIELDKIT/sherlock_sites.json", archive.namelist())
             self.assertIn("FIELDKIT/licenses/Sherlock-MIT.txt", archive.namelist())
             self.assertIn("FIELDKIT/SHERLOCK-NOTICE.md", archive.namelist())
@@ -170,6 +171,9 @@ class AvatarFinderTests(unittest.TestCase):
         self.assertIn("Entferne vorherige FIELDKIT-Versionen", bat)
         self.assertIn('del /f /q "%FIELDKIT_DESKTOP%\\FIELDKIT.exe"', bat)
         self.assertIn("Bitte FIELDKIT schliessen", bat)
+        self.assertIn("for %%V in (3.13 3.12 3.11 3.10)", bat)
+        self.assertIn("winget install --id Python.Python.3.13", bat)
+        self.assertIn("%PYTHON% -m pip install -r requirements.txt", bat)
         self.assertIn("FIELDKIT[-_ ]", bat)
 
 
