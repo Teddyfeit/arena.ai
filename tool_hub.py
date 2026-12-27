@@ -201,7 +201,11 @@ def log(tag, code, url):
         pass
 
 
-def _sherlock_worker(user_id, username):
+class SherlockSearchCancelled(Exception):
+    pass
+
+
+def _sherlock_worker(user_id, username, task_id):
     """Run Sherlock's bundled checks only after an explicit profile-button click."""
     try:
         profile_url = "https://users.roblox.com/v1/users/%s" % user_id
@@ -221,6 +225,25 @@ def _sherlock_worker(user_id, username):
             # Exclude adult sites; the data and check implementation are Sherlock's.
             site_data = {name: site for name, site in site_data.items()
                          if isinstance(site, dict) and not site.get("isNSFW")}
+            with SHERLOCK_JOBS_LOCK:
+                job = SHERLOCK_JOBS.get(task_id)
+                if job:
+                    job["progress"].update(total=len(site_data), phase="checking")
+            class JobNotify(QueryNotify):
+                def update(self, result):
+                    with SHERLOCK_JOBS_LOCK:
+                        current = SHERLOCK_JOBS.get(task_id)
+                        if current:
+                            current["progress"]["checked"] += 1
+                            cancelled = current["cancel"].is_set()
+                        else:
+                            cancelled = True
+                    if cancelled:
+                        for site in site_data.values():
+                            request = site.get("request_future") if isinstance(site, dict) else None
+                            if request is not None:
+                                request.cancel()
+                        raise SherlockSearchCancelled()
             # Sherlock 0.16.2 leaves its request pool open; close it after the checks to
             # avoid retaining a worker pool or HTTP connection cache in the desktop app.
             session_class = sherlock_module.SherlockFuturesSession
@@ -251,7 +274,13 @@ def _sherlock_worker(user_id, username):
                 continue
             matches.append({"site": site_name, "url": profile_link})
         matches.sort(key=lambda item: item["site"].casefold())
+        with SHERLOCK_JOBS_LOCK:
+            job = SHERLOCK_JOBS.get(task_id)
+            if job:
+                job["progress"].update(checked=len(site_data), phase="complete")
         return {"username": username, "matches": matches, "checked": len(site_data)}
+    except SherlockSearchCancelled:
+        return {"cancelled": True}
     except Exception:
         return {"error": "Die Sherlock-Suche konnte nicht abgeschlossen werden. Bitte prüfe die Internetverbindung und versuche es später erneut."}
 
@@ -266,7 +295,10 @@ def start_sherlock_job(user_id, username):
         if sum(not job["future"].done() for job in SHERLOCK_JOBS.values()) >= 1:
             return None
         task_id = uuid.uuid4().hex
-        SHERLOCK_JOBS[task_id] = {"created": now, "future": SHERLOCK_EXECUTOR.submit(_sherlock_worker, user_id, username)}
+        job = {"created": now, "future": None, "cancel": threading.Event(),
+               "progress": {"checked": 0, "total": 0, "phase": "starting"}}
+        SHERLOCK_JOBS[task_id] = job
+        job["future"] = SHERLOCK_EXECUTOR.submit(_sherlock_worker, user_id, username, task_id)
         return task_id
 
 
@@ -503,12 +535,18 @@ class H(BaseHTTPRequestHandler):
                     return self.jout({"error": "Suchanfrage nicht gefunden."}, 404)
                 with SHERLOCK_JOBS_LOCK:
                     job = SHERLOCK_JOBS.get(task_id)
-                if not job:
-                    return self.jout({"error": "Suchanfrage abgelaufen. Bitte starte sie erneut."}, 404)
-                if not job["future"].done():
-                    return self.jout({"status": "running"})
-                result = job["future"].result()
-                return self.jout({"status": "complete", **result})
+                    if not job:
+                        return self.jout({"error": "Suchanfrage abgelaufen. Bitte starte sie erneut."}, 404)
+                    running = job["future"] is None or not job["future"].done()
+                    progress = dict(job["progress"])
+                    cancel_requested = job["cancel"].is_set()
+                    elapsed = round(time.time() - job["created"], 1)
+                    result = None if running else job["future"].result()
+                if running:
+                    return self.jout({"status": "running", "progress": progress,
+                                      "cancelRequested": cancel_requested, "elapsed": elapsed})
+                return self.jout({"status": "complete", "progress": progress,
+                                  "elapsed": elapsed, **result})
             if u.path == "/x/recent":
                 return self.jout(recent_list())
             if u.path.startswith("/x/outfits/"):
@@ -570,6 +608,18 @@ class H(BaseHTTPRequestHandler):
                 return self.jout({"error": "Die Anfrage ist leer oder zu groß."}, 413)
             raw = self.rfile.read(n) if n else b""
             path = urllib.parse.urlparse(self.path).path
+            if path.startswith("/x/sherlock/cancel/"):
+                task_id = path.rsplit("/", 1)[-1]
+                if not re.fullmatch(r"[a-f0-9]{32}", task_id):
+                    return self.jout({"error": "Suchanfrage nicht gefunden."}, 404)
+                with SHERLOCK_JOBS_LOCK:
+                    job = SHERLOCK_JOBS.get(task_id)
+                    if not job:
+                        return self.jout({"error": "Suchanfrage abgelaufen."}, 404)
+                    if job["future"] and job["future"].done():
+                        return self.jout({"error": "Die Suche ist bereits abgeschlossen."}, 409)
+                    job["cancel"].set()
+                return self.jout({"ok": True, "cancelRequested": True}, 202)
             if path == "/x/sherlock":
                 try:
                     d = json.loads(raw.decode("utf-8") or "{}")
@@ -1216,6 +1266,13 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
 .sherlock-result:hover{border-color:rgba(100,210,190,.5);background:rgba(45,180,148,.12)}
 .sherlock-result b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sherlock-result span{flex:none;color:#aeb3ca;font-size:9px}
 .sherlock-status{min-height:22px;color:#d1d4e3;font-size:10px}.sherlock-status .spinner{display:inline-block;width:13px;height:13px;margin-right:7px;vertical-align:middle;border-width:2px}
+.sherlock-progress{height:5px;margin:6px 0 8px;overflow:hidden;border-radius:9px;background:rgba(255,255,255,.12)}.sherlock-progress i{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#33c9a4,#48aaff);transition:width .25s}
+.sherlock-tools{display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap}.sherlock-tools input,.sherlock-tools select{height:30px;padding:0 8px;border:1px solid rgba(255,255,255,.16);border-radius:9px;background:rgba(255,255,255,.07);color:#f5f5fc;font:inherit;font-size:10px}.sherlock-tools input{min-width:150px;flex:1}.sherlock-tools select option{color:#191a2b}.sherlock-tools .tool-btn{width:auto;height:30px;padding:0 8px;font-size:9px}.sherlock-tools[hidden],.sherlock-cancel[hidden]{display:none}
+.favorite-tools{display:flex;align-items:center;gap:8px;margin:14px 0;flex-wrap:wrap}.favorite-tools input,.favorite-tools select{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--glass2);color:var(--txt);font:inherit;font-size:11px}.favorite-tools input{min-width:180px;flex:1}.favorite-note{margin-top:4px;color:var(--sub);font-size:9px;white-space:normal}.favorite-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.favorite-tag{padding:2px 6px;border-radius:99px;background:rgba(10,132,255,.16);color:#8ecaff;font-size:8px}
+.profile-bio{grid-area:description;min-width:0}.profile-bio .profile-description{max-height:38px;transition:max-height .2s}.profile-bio.expanded .profile-description{max-height:240px;overflow:auto}.bio-toggle{padding:2px 0;border:0;background:transparent;color:#a8d2ff;font-size:9px;cursor:pointer}
+#recentTools{display:flex;align-items:center;gap:8px;margin-bottom:8px}#recentFilter{height:30px;min-width:160px;flex:1;padding:0 9px;border:1px solid var(--line);border-radius:9px;background:var(--glass2);color:var(--txt);font:inherit;font-size:10px}
+html.high-contrast .profile-cover,html.high-contrast .overview-panel,html.high-contrast .avatar-panel,html.high-contrast .wearing-panel,html.high-contrast .card{border-color:rgba(255,255,255,.6)!important;box-shadow:0 0 0 1px rgba(255,255,255,.2)}
+html.compact-ui .content{padding-top:7px;padding-bottom:8px}html.compact-ui .profile-dashboard{gap:7px}html.compact-ui .overview-panel,html.compact-ui .avatar-panel,html.compact-ui .wearing-panel{padding:7px 9px}
 @media(max-width:520px){.sherlock-panel{padding:10px}.sherlock-results{grid-template-columns:1fr 1fr}.profile-actions{flex-wrap:wrap}.profile-actions .sherlock-trigger{flex:1 0 100%;min-width:100%}}
 .sheet.studio-sheet{width:min(1080px,calc(100vw - 24px));max-height:min(92dvh,940px)}
 .card-studio-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(285px,.85fr);gap:16px;align-items:start}
@@ -1290,7 +1347,8 @@ html:not(.dark) .side-resize span{background:linear-gradient(180deg,transparent,
     <div class="sec"><span>Was du hier findest</span></div>
     <div class="grid w" id="feat" aria-label="Avatar Finder Bereiche"></div>
     <div id="recentBox" style="display:none">
-     <div class="sec"><span>Zuletzt gesucht</span><button class="lnkbtn" id="recClear">Löschen</button></div>
+     <div class="sec"><span>Zuletzt gesucht <small id="recentCount"></small></span><button class="lnkbtn" id="recClear">Löschen</button></div>
+     <div id="recentTools"><input id="recentFilter" type="search" placeholder="Verlauf filtern …" aria-label="Suchverlauf filtern"><button class="btn" data-action="export-recent">Verlauf exportieren</button></div>
      <div class="rec" id="recentList"></div>
     </div>
    </section>
@@ -1409,8 +1467,9 @@ function newExtra(){return{friends:undefined,followers:undefined,following:undef
 function newData(){return{userId:null,user:null,avatar:undefined,outfits:undefined,outfitsErr:null,retryOutfits:null,outfitThumbs:{},assetThumbs:{},gameThumbs:{},groupThumbs:{},assetMeta:{},extra:newExtra(),currentThumb:null,raw:{}}}
 let data=newData();
 let profileCardState=null,profileCardAvatarImage=null,profileCardBackgroundImage=null,profileCardRobloxAvatar=null,profileCardDrag=null;
-function readFavorites(){try{const x=JSON.parse(localStorage.getItem('af-favorites')||'[]');return Array.isArray(x)?x:[]}catch(e){return[]}}
+function readFavorites(){try{const x=JSON.parse(localStorage.getItem('af-favorites')||'[]');return Array.isArray(x)?x.filter(f=>f&&/^\d{1,20}$/.test(String(f.userId))).map(f=>({...f,note:String(f.note||''),tags:Array.isArray(f.tags)?f.tags.map(String).slice(0,8):[],savedAt:Number(f.savedAt)||0})):[]}catch(e){return[]}}
 let favorites=readFavorites();
+const favoritePrefs={query:'',sort:'recent'};
 function saveFavorites(){try{localStorage.setItem('af-favorites',JSON.stringify(favorites))}catch(e){}renderFavorites();updateFavoriteButton();updBadges()}
 function isFavorite(id){return favorites.some(x=>String(x.userId)===String(id))}
 
@@ -1427,10 +1486,10 @@ $('#toolPickerCards').innerHTML=APP_TOOLS.map((t,i)=>`<button type="button" clas
 /* ---------- Menüleiste ---------- */
 const MENUS={
  app:[['Über Avatar Finder',()=>showAlert('Avatar Finder','Roblox-Profile ansehen: Items, Outfits, Spiele, Gruppen und mehr.\nDie Daten kommen über deinen lokalen Server (Python) mit SQLite-Cache.')],'-',['Cache im Browser leeren',()=>{rlCache.clear();notify('Cache geleert','Der Browser-Cache ist leer.')}],['Zuletzt gesucht löschen',clearRecent]],
- file:[['Neue Suche',focusSearch,'Strg K'],'-',['ID kopieren',()=>copyText(data.userId)],['Namen kopieren',()=>copyText(data.user&&data.user.name)],['Profil auf Roblox öffnen',()=>data.userId?window.open('https://www.roblox.com/users/'+data.userId+'/profile','_blank'):notify('Kein Profil','Such zuerst einen Spieler.')],'-',['Rohdaten kopieren',()=>copyText(data.user?JSON.stringify(data.raw,null,2):'')]],
- view:[['Dunkelmodus umschalten',()=>setTheme(!document.documentElement.classList.contains('dark'))],['Seitenleiste ein/aus',()=>{win.classList.toggle('collapsed');setTimeout(moveSel,400)}],['Glass-Unschärfe ändern',cycleGlass],['Animationen reduzieren umschalten',toggleMotion],'-'].concat(ACC.map(a=>['Akzent: '+a[0],()=>setAcc(a[1])])),
+ file:[['Neue Suche',focusSearch,'Strg K'],'-',['ID kopieren',()=>copyText(data.userId)],['Roblox-Username kopieren',()=>copyText(data.user&&data.user.name)],['Anzeigenamen kopieren',()=>copyText(data.user&&data.user.displayName)],['Beschreibung kopieren',()=>copyText(data.user&&data.user.description)],['Profil-Link kopieren',()=>copyText(data.userId?'https://www.roblox.com/users/'+data.userId+'/profile':'')],['Profil auf Roblox öffnen',()=>data.userId?window.open('https://www.roblox.com/users/'+data.userId+'/profile','_blank'):notify('Kein Profil','Such zuerst einen Spieler.')],'-',['Rohdaten kopieren',()=>copyText(data.user?JSON.stringify(data.raw,null,2):'')]],
+ view:[['Dunkelmodus umschalten',()=>setTheme(!document.documentElement.classList.contains('dark'))],['Systemdesign folgen',useSystemTheme],['Kontrastmodus umschalten',toggleHighContrast],['Kompaktes Layout umschalten',toggleCompactUI],['Seitenleiste ein/aus',()=>{win.classList.toggle('collapsed');setTimeout(moveSel,400)}],['Glass-Unschärfe ändern',cycleGlass],['Animationen reduzieren umschalten',toggleMotion],'-'].concat(ACC.map(a=>['Akzent: '+a[0],()=>setAcc(a[1])])),
  win:[['Minimieren',()=>win.classList.add('hide')],['Zoom',toggleZoom],['Zentrieren',()=>{moved=false;win.classList.remove('zoom');center()}]],
- help:[['Tastenkürzel',()=>showAlert('Tastenkürzel','Strg/⌘ + K  oder  /   →  Suche\nEsc  →  Menüs und Fenster schließen')],['Roblox API Doku',()=>window.open('https://create.roblox.com/docs/cloud/reference','_blank')]]
+ help:[['Tastenkürzel',()=>showAlert('Tastenkürzel','Strg/⌘ + K oder / → Suche\nAlt + S → Suche\nAlt + F → Favoriten\nEsc → Menüs und Fenster schließen')],['Roblox API Doku',()=>window.open('https://create.roblox.com/docs/cloud/reference','_blank')]]
 };
 const MB=[['app',ic('user',14)+'&nbsp;<b>Avatar Finder</b>'],['file','Ablage'],['view','Darstellung'],['win','Fenster'],['help','Hilfe']];
 $('#mbar').innerHTML=MB.map(m=>`<span class="mb" data-m="${m[0]}">${m[1]}</span>`).join('')+'<div class="mbr"><button class="iconbtn" id="thBtn" title="Hell/Dunkel"></button><span id="clock"></span></div>';
@@ -1448,7 +1507,16 @@ function closeM(){$('#menu').classList.remove('show');$$('.mb').forEach(x=>x.cla
 $$('.mb').forEach(el=>el.addEventListener('mouseenter',()=>{if(openMenu&&openMenu!==el.dataset.m)openM(el.dataset.m,el)}));
 
 /* ---------- Theme / Akzent ---------- */
-function setTheme(d){document.documentElement.classList.toggle('dark',d);localStorage.setItem('af-theme',d?'dark':'light');const icon=ic(d?'sun':'moon',16);if($('#thBtn'))$('#thBtn').innerHTML=icon;if($('#toolbarTheme'))$('#toolbarTheme').innerHTML=icon}
+function setTheme(d,manual=true){document.documentElement.classList.toggle('dark',d);if(manual){localStorage.setItem('af-theme-mode','manual');localStorage.setItem('af-theme',d?'dark':'light')}const icon=ic(d?'sun':'moon',16);if($('#thBtn'))$('#thBtn').innerHTML=icon;if($('#toolbarTheme'))$('#toolbarTheme').innerHTML=icon}
+let systemThemeMedia=null,systemThemeChange=null;
+function useSystemTheme(){
+ localStorage.setItem('af-theme-mode','system');systemThemeMedia=systemThemeMedia||matchMedia('(prefers-color-scheme: dark)');
+ const apply=()=>setTheme(systemThemeMedia.matches,false);apply();
+ if(!systemThemeChange){systemThemeChange=()=>{if(localStorage.getItem('af-theme-mode')==='system')apply()};systemThemeMedia.addEventListener?systemThemeMedia.addEventListener('change',systemThemeChange):systemThemeMedia.addListener(systemThemeChange)}
+ notify('Design folgt dem System','Hell-/Dunkelmodus wird von Windows übernommen.')
+}
+function toggleHighContrast(){const enabled=!document.documentElement.classList.contains('high-contrast');document.documentElement.classList.toggle('high-contrast',enabled);localStorage.setItem('af-high-contrast',enabled?'on':'off');notify('Kontrastmodus',enabled?'Erhöhte Kontraste aktiviert':'Standardkontrast aktiviert')}
+function toggleCompactUI(){const enabled=!document.documentElement.classList.contains('compact-ui');document.documentElement.classList.toggle('compact-ui',enabled);localStorage.setItem('af-compact-ui',enabled?'on':'off');notify('Layout',enabled?'Kompakte Ansicht aktiviert':'Standardabstände aktiviert')}
 function setGlass(value){const n=Math.max(12,Math.min(48,Number(value)||28));document.documentElement.style.setProperty('--af-glass-blur',n+'px');localStorage.setItem('af-glass-blur',String(n));return n}
 function cycleGlass(){const values=[16,28,42],current=parseInt(localStorage.getItem('af-glass-blur')||'28',10),next=values[(values.indexOf(current)+1+values.length)%values.length];setGlass(next);notify('Glass-Effekt',`Unschärfe: ${next}px`)}
 function toggleMotion(){const reduced=!document.documentElement.classList.contains('reduce-motion');document.documentElement.classList.toggle('reduce-motion',reduced);localStorage.setItem('af-motion',reduced?'reduce':'full');notify('Bewegung',reduced?'Animationen reduziert':'Animationen aktiviert')}
@@ -1465,7 +1533,9 @@ function setBackground(id){
 const savedGlass=Math.max(12,Math.min(48,Number(localStorage.getItem('af-glass-blur'))||28));
 document.documentElement.style.setProperty('--af-glass-blur',savedGlass+'px');
 if(localStorage.getItem('af-motion')==='reduce')document.documentElement.classList.add('reduce-motion');
-setTheme(localStorage.getItem('af-theme')==='dark');
+if(localStorage.getItem('af-high-contrast')==='on')document.documentElement.classList.add('high-contrast');
+if(localStorage.getItem('af-compact-ui')==='on')document.documentElement.classList.add('compact-ui');
+if(localStorage.getItem('af-theme-mode')==='system')useSystemTheme();else setTheme(localStorage.getItem('af-theme')==='dark',false);
 setAcc(localStorage.getItem('af-accent')||'#168df5');
 setBackground(localStorage.getItem('af-wallpaper')||'aurora');
 $('#thBtn').onclick=()=>setTheme(!document.documentElement.classList.contains('dark'));
@@ -1644,41 +1714,57 @@ function presencePill(p){
 }
 const STATS=[['stFriends','Freunde'],['stFollowers','Follower'],['stFollowing','Folgt'],['stItems','Items'],['stOutfits','Outfits'],['stGames','Spiele'],['stGroups','Gruppen']];
 
+let sherlockMatches=[],sherlockTaskId=null,sherlockStartedAt=0;
+function renderSherlockMatches(){
+ const filter=($('#sherlockFilter')?.value||'').trim().toLowerCase(),sort=$('#sherlockSort')?.value||'asc';
+ const matches=sherlockMatches.filter(x=>x.site.toLowerCase().includes(filter)).sort((a,b)=>a.site.localeCompare(b.site)*(sort==='desc'?-1:1));
+ $('#sherlockCount').textContent=`${matches.length} / ${sherlockMatches.length} Treffer`;
+ $('#sherlockResults').innerHTML=matches.map(match=>`<a class="sherlock-result" href="${esc(match.url)}" target="_blank" rel="noopener noreferrer"><b>${esc(match.site)}</b><span>Profil öffnen ↗</span></a>`).join('');
+}
+function exportSherlock(format){
+ const filter=($('#sherlockFilter')?.value||'').trim().toLowerCase();
+ const matches=sherlockMatches.filter(x=>x.site.toLowerCase().includes(filter));
+ if(format==='json')downloadBlob('sherlock-username-matches.json',JSON.stringify({username:data.user?.name,matches,exportedAt:new Date().toISOString(),notice:'Username matches are not identity confirmation.'},null,2),'application/json');
+ else{const rows=[['site','url','note'],...matches.map(x=>[x.site,x.url,'Possible username match; identity not confirmed'])];const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');downloadBlob('sherlock-username-matches.csv',csv,'text/csv;charset=utf-8')}
+}
+async function cancelSherlockSearch(){
+ if(!sherlockTaskId)return;
+ $('#sherlockCancel').disabled=true;$('#sherlockCancel').textContent='Abbruch angefordert …';
+ try{await fetch('/x/sherlock/cancel/'+encodeURIComponent(sherlockTaskId),{method:'POST',headers:{'Content-Type':'application/json'},body:'{"cancel":true}'})}catch(e){}
+}
 async function runSherlockProfileSearch(button){
  if(!data.user||!data.user.name||!data.userId)return;
- const username=data.user.name,userId=String(data.userId),panel=$('#sherlockPanel');
- if(!panel)return;
- panel.hidden=false;$('#sherlockCount').textContent='';$('#sherlockResults').innerHTML='';
+ const username=data.user.name,userId=String(data.userId),panel=$('#sherlockPanel');if(!panel)return;
+ panel.hidden=false;sherlockMatches=[];sherlockTaskId=null;
+ $('#sherlockCount').textContent='';$('#sherlockResults').innerHTML='';$('#sherlockTools').hidden=true;
+ $('#sherlockProgressBar').style.width='0%';$('#sherlockCancel').hidden=false;$('#sherlockCancel').disabled=false;$('#sherlockCancel').textContent='Suche abbrechen';
  $('#sherlockStatus').innerHTML=loadingState('Sherlock prüft öffentliche Websites. Das kann etwas dauern …');
- button.disabled=true;button.textContent='Suche läuft …';
+ const original=button.innerHTML;button.disabled=true;button.textContent='Suche läuft …';sherlockStartedAt=Date.now();
  try{
   const started=await fetch('/x/sherlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId,username})});
-  const task=await started.json();if(!started.ok)throw new Error(task.error||'Suche konnte nicht gestartet werden.');
+  const task=await started.json();if(!started.ok)throw new Error(task.error||'Suche konnte nicht gestartet werden.');sherlockTaskId=task.taskId;
   let result=null;
-  for(let attempt=0;attempt<360;attempt++){
-   await new Promise(resolve=>setTimeout(resolve,1500));
+  for(let attempt=0;attempt<900;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,1000));
    if(String(data.userId)!==userId)return;
    const response=await fetch('/x/sherlock/'+encodeURIComponent(task.taskId));
    const status=await response.json();if(!response.ok)throw new Error(status.error||'Suchanfrage nicht verfügbar.');
+   const progress=status.progress||{},checked=Number(progress.checked)||0,total=Number(progress.total)||0,pct=total?Math.min(100,checked/total*100):0;
+   $('#sherlockProgressBar').style.width=pct+'%';
+   $('#sherlockProgressBar').parentElement.setAttribute('aria-valuenow',String(Math.round(pct)));
+   $('#sherlockStatus').textContent=`Prüft ${checked.toLocaleString('de-DE')} von ${total.toLocaleString('de-DE')} Websites · ${Number(status.elapsed||((Date.now()-sherlockStartedAt)/1000)).toFixed(0)} s`;
    if(status.status==='complete'){result=status;break}
   }
   if(!result)throw new Error('Die Suche dauert länger als erwartet. Bitte starte sie erneut.');
   if(String(data.userId)!==userId)return;
+  $('#sherlockCancel').hidden=true;
+  if(result.cancelled){$('#sherlockStatus').textContent='Suche abgebrochen. Bereits gefundene Treffer wurden nicht übernommen.';return}
   if(result.error)throw new Error(result.error);
-  const matches=Array.isArray(result.matches)?result.matches:[];
-  $('#sherlockCount').textContent=matches.length+' Treffer · '+result.checked+' Websites geprüft';
-  $('#sherlockStatus').textContent=matches.length?'Mögliche Username-Treffer — keine Identitätsbestätigung.':`Keine Username-Treffer unter ${result.checked} geprüften Websites gefunden.`;
-  $('#sherlockResults').innerHTML=matches.map(match=>{
-   let url;try{url=new URL(match.url)}catch(e){return ''}
-   if(url.protocol!=='https:')return '';
-   return `<a class="sherlock-result" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer"><b>${esc(match.site)}</b><span>Profil öffnen ↗</span></a>`;
-  }).join('');
- }catch(error){
-  if(String(data.userId)===userId)$('#sherlockStatus').textContent=error.message||'Die Suche ist fehlgeschlagen.';
- }finally{
-  button.disabled=false;
-  if(String(data.userId)===userId)button.innerHTML=`${ic('search',14)} Erneut suchen`;
- }
+  sherlockMatches=Array.isArray(result.matches)?result.matches:[];
+  $('#sherlockStatus').textContent=sherlockMatches.length?'Mögliche Username-Treffer — keine Identitätsbestätigung.':`Keine Username-Treffer unter ${result.checked} geprüften Websites gefunden.`;
+  $('#sherlockTools').hidden=false;renderSherlockMatches();
+ }catch(error){if(String(data.userId)===userId)$('#sherlockStatus').textContent=error.message||'Die Suche ist fehlgeschlagen.'}
+ finally{button.disabled=false;if(String(data.userId)===userId){button.innerHTML=original.replace('Username anderswo suchen','Erneut suchen');$('#sherlockCancel').hidden=true}}
 }
 
 function renderProfile(){
@@ -1686,18 +1772,21 @@ function renderProfile(){
  if(!data.user){el.innerHTML=needUser();return}
  const u=data.user,id=data.userId;
  const created=u.created?new Date(u.created).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'–';
+ const createdMs=u.created?new Date(u.created).getTime():NaN,ageDays=Number.isFinite(createdMs)?Math.max(0,Math.floor((Date.now()-createdMs)/86400000)):null;
+ const ageLabel=ageDays===null?'':ageDays>=365?`${Math.floor(ageDays/365)} J ${Math.floor(ageDays%365/30)} M`:`${Math.floor(ageDays/30)} M ${ageDays%30} T`;
  el.innerHTML=`<div class="profile-dashboard">
   <section class="profile-cover card">
    <div class="avbox" id="avbox"></div>
    <div class="profile-identity">
     <div class="eyebrow">ROBLOX PROFILE</div>
     <h1>${esc(u.displayName||u.name)}${u.hasVerifiedBadge?'<span class="vb" title="Verified">✓</span>':''}</h1>
-    <div class="sub profile-handle">@${esc(u.name)} <button class="chip" data-copy="${esc(id)}" title="Copy ID">ID ${esc(id)} ${ic('copy',12)}</button></div>
+    <div class="sub profile-handle">@${esc(u.name)} <button class="chip" data-copy="${esc(u.name)}" title="Roblox-Benutzernamen kopieren">${ic('copy',11)}</button><button class="chip" data-copy="${esc(id)}" title="Copy ID">ID ${esc(id)} ${ic('copy',12)}</button></div>
     <div class="profile-facts">
      <span class="fact-pill fact-pink"><i></i><b id="stOutfits">…</b> saved outfits</span>
      <span class="fact-pill fact-green"><i></i><b id="stFriends">…</b> friends</span>
      <span class="fact-pill fact-blue"><i></i><b id="stFollowers">…</b> followers</span>
      <span class="fact-pill fact-violet"><i></i>${esc(created)} joined</span>
+     ${ageDays===null?'':`<span class="fact-pill fact-violet" title="${ageDays.toLocaleString('de-DE')} Tage seit der Kontoerstellung">Account-Alter ${esc(ageLabel)}</span>`}
     </div>
     <div class="profile-presence" id="pfPres"></div>
    </div>
@@ -1713,12 +1802,22 @@ function renderProfile(){
      <button class="tool-btn" data-action="copy-display-name" title="Copy display name" aria-label="Copy display name">${ic('copy',14)}</button>
     </div>
    </div>
-   ${u.description?`<p class="profile-description">${esc(u.description)}</p>`:''}
+   ${u.description?`<div class="profile-bio"><p class="profile-description" id="profileBioText">${esc(u.description)}</p>${u.description.length>110?'<button class="bio-toggle" data-action="toggle-bio" aria-expanded="false">Mehr anzeigen</button>':''}</div>`:''}
    <div id="pfHist" class="profile-history"></div>
    <section id="sherlockPanel" class="sherlock-panel" hidden aria-live="polite">
     <div class="sherlock-head"><span class="section-icon">${ic('search',14)}</span><span>Username-Matches</span><span id="sherlockCount" class="heading-count"></span></div>
     <p class="sherlock-note">Sherlock prüft öffentliche Websites auf denselben Username. Ein Treffer ist nur eine Namensübereinstimmung und bestätigt nicht, dass die Profile derselben Person gehören.</p>
     <div id="sherlockStatus" class="sherlock-status"></div>
+    <div class="sherlock-progress" role="progressbar" aria-label="Sherlock-Suchfortschritt" aria-valuemin="0" aria-valuemax="100"><i id="sherlockProgressBar"></i></div>
+    <div id="sherlockTools" class="sherlock-tools" hidden>
+     <input id="sherlockFilter" type="search" placeholder="Treffer nach Website filtern …" aria-label="Sherlock-Treffer filtern">
+     <select id="sherlockSort" aria-label="Treffer sortieren"><option value="asc">Website A–Z</option><option value="desc">Website Z–A</option></select>
+     <button class="tool-btn" data-action="sherlock-copy-links">Links kopieren</button>
+     <button class="tool-btn" data-action="sherlock-copy-sites">Domains kopieren</button>
+     <button class="tool-btn" data-action="sherlock-export-csv">CSV</button>
+     <button class="tool-btn" data-action="sherlock-export-json">JSON</button>
+    </div>
+    <button id="sherlockCancel" class="btn sherlock-cancel" type="button" hidden>Suche abbrechen</button>
     <div id="sherlockResults" class="sherlock-results"></div>
    </section>
    ${u.isBanned?'<span class="tag red">Account banned</span>':''}
@@ -1748,6 +1847,7 @@ function renderProfile(){
  </div>`;
  const cardButton=$('#profileCardButton');if(cardButton)cardButton.addEventListener('click',openProfileCardEditor);
  const sherlockButton=$('#sherlockButton');if(sherlockButton)sherlockButton.addEventListener('click',()=>runSherlockProfileSearch(sherlockButton));
+ const sherlockCancel=$('#sherlockCancel');if(sherlockCancel)sherlockCancel.addEventListener('click',cancelSherlockSearch);
  setProfImg();updateFavoriteButton();updExtra();renderOverviewSections();
 }
 const PROFILE_CARD_THEMES={
@@ -1970,14 +2070,47 @@ function toggleCurrentFavorite(){
  if(!data.user)return;
  const id=String(data.userId),index=favorites.findIndex(x=>String(x.userId)===id);
  if(index>=0){favorites.splice(index,1);notify('Removed from favorites',data.user.displayName||data.user.name)}
- else{favorites.unshift({userId:id,username:data.user.name,displayName:data.user.displayName||data.user.name,avatarUrl:data.currentThumb||''});notify('Added to favorites',data.user.displayName||data.user.name)}
+ else{favorites.unshift({userId:id,username:data.user.name,displayName:data.user.displayName||data.user.name,avatarUrl:data.currentThumb||'',note:'',tags:[],savedAt:Date.now()});notify('Added to favorites',data.user.displayName||data.user.name)}
  saveFavorites();
 }
 function removeFavorite(id){favorites=favorites.filter(x=>String(x.userId)!==String(id));saveFavorites();notify('Favorite removed','The profile was removed from your saved list.')}
+function editFavorite(id){
+ const f=favorites.find(x=>String(x.userId)===String(id));if(!f)return;
+ const note=prompt('Persönliche Notiz (maximal 240 Zeichen):',f.note||'');if(note===null)return;
+ const tags=prompt('Tags mit Komma trennen (maximal 8):',(f.tags||[]).join(', '));if(tags===null)return;
+ f.note=note.slice(0,240);f.tags=[...new Set(tags.split(',').map(x=>x.trim().slice(0,24)).filter(Boolean))].slice(0,8);saveFavorites();
+}
+function exportFavorites(){downloadBlob('fieldkit-favoriten.json',JSON.stringify({version:1,exportedAt:new Date().toISOString(),favorites},null,2),'application/json');notify('Favoriten exportiert',`${favorites.length} Profile als JSON gespeichert.`)}
+async function importFavoritesFile(file){
+ try{
+  if(file.size>2*1024*1024)throw new Error('Die Favoritendatei ist größer als 2 MB.');
+  const parsed=JSON.parse(await file.text()),rows=Array.isArray(parsed)?parsed:parsed.favorites;
+  if(!Array.isArray(rows))throw new Error('Die Datei enthält keine Favoritenliste.');
+  const known=new Set(favorites.map(f=>String(f.userId)));let added=0;
+  rows.slice(0,500).forEach(f=>{
+   const id=String(f?.userId||'');if(!/^\d{1,20}$/.test(id)||known.has(id))return;
+   const username=String(f.username||f.name||'').slice(0,20);if(!/^[A-Za-z0-9_]{1,20}$/.test(username))return;
+   let safeAvatar='';try{const avatarUrl=new URL(String(f.avatarUrl||''));if(avatarUrl.protocol==='https:'&&['tr.rbxcdn.com','thumbnails.roblox.com'].includes(avatarUrl.hostname))safeAvatar=avatarUrl.href.slice(0,500)}catch(e){}
+   favorites.push({userId:id,username,displayName:String(f.displayName||username).slice(0,60),avatarUrl:safeAvatar,note:String(f.note||'').slice(0,240),tags:Array.isArray(f.tags)?f.tags.map(String).slice(0,8):[],savedAt:Number(f.savedAt)||Date.now()});known.add(id);added++;
+  });
+  saveFavorites();notify('Favoriten importiert',`${added} neue Profile hinzugefügt; Duplikate übersprungen.`);
+ }catch(error){showAlert('Import fehlgeschlagen',error.message||'Die JSON-Datei konnte nicht gelesen werden.')}
+ finally{$('#favoriteImport').value=''}
+}
+function favoriteTools(){return `<div class="favorite-tools"><input id="favoriteFilter" type="search" value="${esc(favoritePrefs.query)}" placeholder="Profile suchen …" aria-label="Favoriten filtern"><select id="favoriteSort" aria-label="Favoriten sortieren"><option value="recent"${favoritePrefs.sort==='recent'?' selected':''}>Zuletzt gespeichert</option><option value="name-asc"${favoritePrefs.sort==='name-asc'?' selected':''}>Name A–Z</option><option value="name-desc"${favoritePrefs.sort==='name-desc'?' selected':''}>Name Z–A</option></select><button class="btn" data-action="export-favorites">JSON exportieren</button><button class="btn" data-action="import-favorites">JSON importieren</button><input id="favoriteImport" type="file" accept="application/json,.json" hidden></div>`}
 function renderFavorites(){
  const el=$('#t-favorites');if(!el)return;
- if(!favorites.length){el.innerHTML=`<div class="favorites-empty card"><div class="favorite-empty-icon">${ic('star',25)}</div><h2>Your favorites live here</h2><p>Save profiles with the star button. They stay in this browser for next time.</p><button class="btn pri" data-tab="start">Find a profile</button></div>`;return}
- el.innerHTML=`<div class="favorites-head"><div><div class="eyebrow">YOUR COLLECTION</div><h2>Favorite profiles <span>${favorites.length}</span></h2></div><button class="btn" data-action="clear-favorites">Clear all</button></div><div class="grid favorites-grid">${favorites.map((f,i)=>`<article class="favorite-card card" data-q="${esc(f.userId)}" style="--i:${i}"><div class="favorite-avatar">${f.avatarUrl?`<img src="${esc(f.avatarUrl)}" loading="lazy" decoding="async" alt="">`:'<span class="ph"></span>'}</div><div class="favorite-copy"><b>${esc(f.displayName||f.username)}</b><span>@${esc(f.username)} · ID ${esc(f.userId)}</span></div><button class="favorite-remove" data-unfavorite="${esc(f.userId)}" title="Remove favorite" aria-label="Remove favorite">${ic('x',14)}</button></article>`).join('')}</div>`;
+ const activeId=['favoriteFilter','favoriteSort'].includes(document.activeElement?.id)?document.activeElement.id:'';
+ const activePos=activeId==='favoriteFilter'?document.activeElement.selectionStart:null;
+ const restore=()=>{if(!activeId)return;const control=$('#'+activeId);if(control){control.focus();if(activePos!==null)control.setSelectionRange(activePos,activePos)}};
+ const query=favoritePrefs.query.toLowerCase().trim();
+ const visible=favorites.filter(f=>(`${f.displayName||''} ${f.username||''} ${f.userId||''} ${(f.tags||[]).join(' ')} ${f.note||''}`).toLowerCase().includes(query));
+ if(favoritePrefs.sort==='name-asc')visible.sort((a,b)=>(a.displayName||a.username||'').localeCompare(b.displayName||b.username||''));
+ if(favoritePrefs.sort==='name-desc')visible.sort((a,b)=>(b.displayName||b.username||'').localeCompare(a.displayName||a.username||''));
+ else if(favoritePrefs.sort==='recent')visible.sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));
+ const tools=favoriteTools();
+ if(!favorites.length){el.innerHTML=`${tools}<div class="favorites-empty card"><div class="favorite-empty-icon">${ic('star',25)}</div><h2>Hier erscheinen deine Favoriten</h2><p>Speichere Roblox-Profile über den Stern. Deine Liste bleibt lokal auf diesem Gerät.</p><button class="btn pri" data-tab="start">Profil suchen</button></div>`;restore();return}
+ el.innerHTML=`<div class="favorites-head"><div><div class="eyebrow">DEINE SAMMLUNG</div><h2>Favoriten <span>${visible.length} / ${favorites.length}</span></h2></div><button class="btn" data-action="clear-favorites">Alle löschen</button></div>${tools}<div class="grid favorites-grid">${visible.map((f,i)=>`<article class="favorite-card card" data-q="${esc(f.userId)}" style="--i:${i}"><div class="favorite-avatar">${f.avatarUrl?`<img src="${esc(f.avatarUrl)}" loading="lazy" decoding="async" alt="">`:'<span class="ph"></span>'}</div><div class="favorite-copy"><b>${esc(f.displayName||f.username)}</b><span>@${esc(f.username)} · ID ${esc(f.userId)}</span>${f.note?`<small class="favorite-note">${esc(f.note)}</small>`:''}${f.tags?.length?`<span class="favorite-tags">${f.tags.map(t=>`<i class="favorite-tag">${esc(t)}</i>`).join('')}</span>`:''}<button class="text-action" data-action="edit-favorite" data-fav-id="${esc(f.userId)}">Notiz / Tags bearbeiten</button></div><button class="favorite-remove" data-unfavorite="${esc(f.userId)}" title="Favorit entfernen" aria-label="Favorit ${esc(f.username)} entfernen">${ic('x',14)}</button></article>`).join('')||`<div class="filter-empty">Keine Favoriten passen zu „${esc(query)}“.</div>`}</div>`;restore();
 }
 function setProfImg(){
  const b=$('#avbox');if(b)b.innerHTML=data.currentThumb?`<img src="${esc(data.currentThumb)}" alt="${esc(data.user&&data.user.displayName||'Avatar')}">`:'<div class="ph"></div>';
@@ -2295,10 +2428,13 @@ async function loadAll(id,tok){
 /* ---------- Zuletzt gesucht ---------- */
 let recent=[];
 function renderRecent(){
- const b=$('#recentBox');
+ const b=$('#recentBox');if(!b)return;
  if(!recent.length){b.style.display='none';return}
  b.style.display='block';
- $('#recentList').innerHTML=recent.map(r=>`<div class="rchip"><button class="rchip-open" data-q="${esc(r.userId)}">${r.avatarUrl?`<img src="${esc(r.avatarUrl)}" alt="">`:'<span class="ph2"></span>'}<span><b>${esc(r.displayName||r.username)}</b> <i>@${esc(r.username)}</i></span></button><button class="recent-remove" data-remove-recent="${esc(r.userId)}" title="Remove from history" aria-label="Remove ${esc(r.username)} from search history">${ic('x',11)}</button></div>`).join('');
+ const query=($('#recentFilter')?.value||'').trim().toLowerCase();
+ const visible=recent.filter(r=>(`${r.username} ${r.displayName} ${r.userId}`).toLowerCase().includes(query));
+ $('#recentCount').textContent=`(${visible.length}/${recent.length})`;
+ $('#recentList').innerHTML=visible.length?visible.map(r=>`<div class="rchip"><button class="rchip-open" data-q="${esc(r.userId)}">${r.avatarUrl?`<img src="${esc(r.avatarUrl)}" alt="">`:'<span class="ph2"></span>'}<span><b>${esc(r.displayName||r.username)}</b> <i>@${esc(r.username)}</i></span></button><button class="recent-remove" data-remove-recent="${esc(r.userId)}" title="Aus dem Verlauf entfernen" aria-label="${esc(r.username)} aus dem Suchverlauf entfernen">${ic('x',11)}</button></div>`).join(''):`<div class="filter-empty">Keine passenden Suchverläufe.</div>`;
 }
 async function recentLoad(){try{const r=await fetch('/x/recent');recent=await r.json()}catch(e){recent=[]}renderRecent()}
 async function recentSave(){
@@ -2307,9 +2443,11 @@ async function recentSave(){
  recentLoad();
 }
 async function clearRecent(){
+ if(!confirm('Den gesamten Suchverlauf auf diesem Gerät löschen?'))return;
  try{await fetch('/x/recent',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"clear":true}'})}catch(e){}
  recent=[];renderRecent();notify('Verlauf gelöscht','„Zuletzt gesucht“ ist leer.');
 }
+function exportRecent(){downloadBlob('fieldkit-suchverlauf.json',JSON.stringify({exportedAt:new Date().toISOString(),recent},null,2),'application/json');notify('Suchverlauf exportiert',`${recent.length} Profile gespeichert.`)}
 async function recentRemove(id){
  try{await fetch('/x/recent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({removeUserId:id})})}catch(e){}
  recent=recent.filter(r=>String(r.userId)!==String(id));renderRecent();notify('Removed from history','The profile was removed from recent searches.');
@@ -2340,7 +2478,15 @@ document.addEventListener('click',e=>{
  const recentDel=e.target.closest('[data-remove-recent]');if(recentDel){recentRemove(recentDel.dataset.removeRecent);return}
  const unfav=e.target.closest('[data-unfavorite]');if(unfav){e.stopPropagation();removeFavorite(unfav.dataset.unfavorite);return}
  const action=e.target.closest('[data-action]')?.dataset.action;
- if(action==='clear-favorites'){favorites=[];saveFavorites();notify('Favorites cleared','Your saved profile list is empty.');return}
+ if(action==='clear-favorites'){if(!confirm('Alle gespeicherten Favoriten auf diesem Gerät löschen?'))return;favorites=[];saveFavorites();notify('Favoriten gelöscht','Die Favoritenliste ist leer.');return}
+ if(action==='export-favorites'){exportFavorites();return}
+ if(action==='export-recent'){exportRecent();return}
+ if(action==='import-favorites'){$('#favoriteImport').click();return}
+ if(action==='edit-favorite'){editFavorite(e.target.closest('[data-fav-id]')?.dataset.favId);return}
+ if(action==='sherlock-export-csv'){exportSherlock('csv');return}
+ if(action==='sherlock-export-json'){exportSherlock('json');return}
+ if(action==='sherlock-copy-links'||action==='sherlock-copy-sites'){const q=($('#sherlockFilter')?.value||'').trim().toLowerCase(),rows=sherlockMatches.filter(x=>x.site.toLowerCase().includes(q));copyText(rows.map(x=>action==='sherlock-copy-sites'?new URL(x.url).hostname:x.url).join('\n'));return}
+ if(action==='toggle-bio'){const bio=e.target.closest('.profile-bio');if(bio){const expanded=bio.classList.toggle('expanded');e.target.setAttribute('aria-expanded',expanded?'true':'false');e.target.textContent=expanded?'Weniger anzeigen':'Mehr anzeigen'}return}
  if(action==='download-profile-card'){downloadProfileCard();return}
  if(action==='reset-profile-card'){openProfileCardEditor();return}
  if(action==='reset-card-images'){resetProfileCardImages();return}
@@ -2377,11 +2523,23 @@ document.addEventListener('click',e=>{
   showTab(id);return;
  }
 });
-document.addEventListener('input',e=>{const f=e.target.closest('[data-collection-filter]');if(!f)return;const key=f.dataset.collectionFilter;collectionPrefs[key].query=f.value;applyCollectionTools(key)});
-document.addEventListener('change',e=>{const s=e.target.closest('[data-collection-sort]');if(!s)return;const key=s.dataset.collectionSort;collectionPrefs[key].sort=s.value;applyCollectionTools(key)});
+document.addEventListener('input',e=>{
+ const f=e.target.closest('[data-collection-filter]');if(f){const key=f.dataset.collectionFilter;collectionPrefs[key].query=f.value;applyCollectionTools(key)}
+ if(e.target.id==='sherlockFilter')renderSherlockMatches();
+ if(e.target.id==='favoriteFilter'){favoritePrefs.query=e.target.value;renderFavorites()}
+ if(e.target.id==='recentFilter')renderRecent();
+});
+document.addEventListener('change',e=>{
+ const s=e.target.closest('[data-collection-sort]');if(s){const key=s.dataset.collectionSort;collectionPrefs[key].sort=s.value;applyCollectionTools(key)}
+ if(e.target.id==='sherlockSort')renderSherlockMatches();
+ if(e.target.id==='favoriteSort'){favoritePrefs.sort=e.target.value;renderFavorites()}
+ if(e.target.id==='favoriteImport'&&e.target.files&&e.target.files[0])importFavoritesFile(e.target.files[0]);
+});
 $('#go').onclick=()=>search($('#q').value);
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter')search($('#q').value)});
 addEventListener('keydown',e=>{
+ if(e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();focusSearch();return}
+ if(e.altKey&&e.key.toLowerCase()==='f'){e.preventDefault();$('#toolPickerGate').classList.add('dismissed');showWin();showTab('favorites');return}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();focusSearch();return}
  if(e.key==='/'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();focusSearch();return}
  if(e.key==='Escape'){closeM();closeAlert();closeSheet();if(document.activeElement&&document.activeElement.blur)document.activeElement.blur()}

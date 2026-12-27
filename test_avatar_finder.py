@@ -91,7 +91,7 @@ class AvatarFinderTests(unittest.TestCase):
         future.set_result({"username": "Builder_01", "matches": [{"site": "Example", "url": "https://example.com/Builder_01"}], "checked": 462})
         with patch.object(tool_hub, "start_sherlock_job", return_value="a" * 32) as start:
             with tool_hub.SHERLOCK_JOBS_LOCK:
-                tool_hub.SHERLOCK_JOBS["a" * 32] = {"created": __import__("time").time(), "future": future}
+                tool_hub.SHERLOCK_JOBS["a" * 32] = {"created": __import__("time").time(), "future": future, "cancel": tool_hub.threading.Event(), "progress": {"checked": 462, "total": 462, "phase": "complete"}}
             with self.request("/x/sherlock", method="POST", body={"userId": "123", "username": "Builder_01"}) as response:
                 accepted = json.loads(response.read())
                 self.assertEqual(response.status, 202)
@@ -101,14 +101,36 @@ class AvatarFinderTests(unittest.TestCase):
             result = json.loads(response.read())
         self.assertEqual(result["status"], "complete")
         self.assertEqual(result["matches"][0]["site"], "Example")
+        self.assertEqual(result["progress"]["checked"], 462)
         with tool_hub.SHERLOCK_JOBS_LOCK:
             tool_hub.SHERLOCK_JOBS.pop("a" * 32, None)
+
+    def test_sherlock_cancel_route_sets_job_event(self):
+        task_id = "b" * 32
+        future = concurrent.futures.Future()
+        cancel_event = tool_hub.threading.Event()
+        with tool_hub.SHERLOCK_JOBS_LOCK:
+            tool_hub.SHERLOCK_JOBS[task_id] = {"created": __import__("time").time(), "future": future,
+                                                "cancel": cancel_event, "progress": {"checked": 0, "total": 462, "phase": "checking"}}
+        with self.request("/x/sherlock/cancel/" + task_id, method="POST", body={"cancel": True}) as response:
+            result = json.loads(response.read())
+            self.assertEqual(response.status, 202)
+        self.assertTrue(cancel_event.is_set())
+        future.set_result({"cancelled": True})
+        with tool_hub.SHERLOCK_JOBS_LOCK:
+            tool_hub.SHERLOCK_JOBS.pop(task_id, None)
+        self.assertTrue(result["cancelRequested"])
 
     def test_sherlock_profile_button_and_cautionary_match_ui(self):
         for marker in (
             'id="sherlockButton"', 'id="sherlockPanel"', 'class="sherlock-result"',
             "runSherlockProfileSearch(sherlockButton)", "fetch('/x/sherlock'", "target=\"_blank\" rel=\"noopener noreferrer\"",
             "keine Identitätsbestätigung", "Sherlock prüft öffentliche Websites",
+            'id="sherlockProgressBar"', 'id="sherlockCancel"', 'data-action="sherlock-export-csv"',
+            "function renderSherlockMatches()", "function exportSherlock(format)", "function cancelSherlockSearch()",
+            "function exportFavorites()", "async function importFavoritesFile(file)", 'id="favoriteFilter"',
+            'id="recentFilter"', "function exportRecent()", "Kontrastmodus umschalten", "Systemdesign folgen",
+            "toggleCompactUI", "toggle-bio", "Alt + F → Favoriten",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, tool_hub.PAGE)
@@ -154,6 +176,10 @@ class AvatarFinderTests(unittest.TestCase):
             self.assertIn("private_mode=False", source)
             self.assertIn("MAX_OUTFITS_PER_USER = 200", source)
             self.assertIn("function openProfileCardEditor()", source)
+            self.assertIn("function cancelSherlockSearch()", source)
+            self.assertIn("async function importFavoritesFile(file)", source)
+            self.assertIn("function exportRecent()", source)
+            self.assertIn("function useSystemTheme()", source)
             self.assertIn("maxCache:120", source)
             self.assertIn('"paginationToken": token', source)
             self.assertIn("Return the outfit list immediately", source)
